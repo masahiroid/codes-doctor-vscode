@@ -11,6 +11,7 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 - **CWE**: セキュリティルールと検出結果にCWE番号を付けるようにしました。ルールのCWEは、任意項目 `cwe` で宣言したものと、検出器から決まるもの（組み込みの危険箇所: コマンド実行 CWE-78、SQLインジェクション CWE-89、NoSQLインジェクション CWE-943、コード実行 CWE-94、パストラバーサル CWE-22、SSRF CWE-918、XSS CWE-79。所有者照合の判定 CWE-639）を合わせたものです。監査レポート（JSON・CSV）と管理表の最後の列に出ます。`analyze` のデータフロー検出にも `cwe` が付きます。
 - **CLI**: `codesdoctor audit --cwe <list>` で、注意喚起のCWEに該当するルールだけを点検できるようにしました（例: `--cwe CWE-89,CWE-78`）。CWEのないルールは対象外になり、対象外のルールの証跡はそのまま残ります。MCP の `get_taint_flow` は各検出の `cwe` を返し、`cwe` で絞り込めます。
+- **依存関係**: GHSA-c859-jr93-m5j4（`minimatch.escape()`）は、パッケージ作成ツール `@vscode/vsce` だけが使う `minimatch` 10.2.6 が対象です。vsce の最新の安定版は修正版の 11.x を受け入れません。vsce は `escape()` を呼ばないため、GHSA-g3hv-75wg-m249 と同じ期限で許可リストに加えました。engine・CLI・拡張機能が使う `minimatch` 11.0.9 は対象外です。
 
 ## 7.6.1
 
