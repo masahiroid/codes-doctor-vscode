@@ -67,7 +67,8 @@ function b(dir) { child_process.exec('ls ' + dir); }
     const untraced = result.issues.filter((issue) => issue.confidence === 'pattern');
     assert.deepEqual(confirmed.map((issue) => issue.lineNumber), [1]);
     assert.ok(confirmed[0].flow);
-    assert.deepEqual(untraced.map((issue) => [issue.lineNumber, issue.type]), [[2, 'low']]);
+    assert.equal(confirmed[0].cwe, 'CWE-78');
+    assert.deepEqual(untraced.map((issue) => [issue.lineNumber, issue.type, issue.cwe]), [[2, 'low', 'CWE-78']]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

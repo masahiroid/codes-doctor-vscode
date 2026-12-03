@@ -1,6 +1,7 @@
 import type { SecurityIssue } from '../../types';
 import type { DataFlow } from '../flow/taint';
 import type { SinkCategory } from '../flow/spec';
+import { SINK_CWE } from '../flow/cwe';
 
 /** How a confirmed flow into each kind of sink is reported. */
 const FLOW_FINDINGS: Record<SinkCategory, Pick<SecurityIssue, 'type' | 'description' | 'recommendation'>> = {
@@ -51,6 +52,7 @@ export function flowIssues(flows: readonly DataFlow[], filePath: string): Securi
   return flows.map((flow) => ({
     ...FLOW_FINDINGS[flow.category],
     category: flow.category,
+    cwe: SINK_CWE[flow.category],
     filePath,
     lineNumber: flow.sink.line,
     confidence: 'flow',
@@ -66,5 +68,5 @@ export function flowIssues(flows: readonly DataFlow[], filePath: string): Securi
 export function reconcilePatternIssue(issue: SecurityIssue, flows: readonly DataFlow[]): SecurityIssue | null {
   if (!FLOW_CATEGORIES.has(issue.category)) return issue;
   if (flows.some((flow) => flow.category === issue.category && flow.sink.line === issue.lineNumber)) return null;
-  return { ...issue, type: 'low', description: issue.description + UNTRACED_NOTE, confidence: 'pattern' };
+  return { ...issue, type: 'low', description: issue.description + UNTRACED_NOTE, confidence: 'pattern', cwe: SINK_CWE[issue.category as SinkCategory] };
 }

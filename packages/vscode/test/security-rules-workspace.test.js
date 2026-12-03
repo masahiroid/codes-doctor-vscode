@@ -136,8 +136,8 @@ test('access (BOLA) rules report handlers without an ownership check and list th
     assert.deepEqual(rule.endpointSummary, { missing: 1, unverified: 1, checked: 1 });
     assert.deepEqual(rule.endpoints.map((e) => `${e.route}=${e.status}`), ['GET /orders/:id=owner_check_missing', 'GET /mine/:id=owner_checked', 'GET /addr/:id=owner_field_unverified']);
     const csv = rules.auditReportToCsv(report);
-    assert.ok(csv.split('\r\n')[0].endsWith('endpoints_missing,endpoints_unverified,endpoints_checked'));
-    assert.ok(csv.split('\r\n')[1].endsWith(',1,1,1'));
+    assert.ok(csv.split('\r\n')[0].endsWith('endpoints_missing,endpoints_unverified,endpoints_checked,cwe'));
+    assert.ok(csv.split('\r\n')[1].endsWith(',1,1,1,CWE-639'));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

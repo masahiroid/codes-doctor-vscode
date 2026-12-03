@@ -227,6 +227,8 @@ export interface SecurityIssue {
   inTest?: boolean;
   /** `flow`: untrusted input was traced to this line; `pattern`: only the code pattern matched. */
   confidence?: 'flow' | 'pattern';
+  /** CWE of the category, for the categories the data-flow analysis defines (e.g. `CWE-89`). */
+  cwe?: string;
   /** The traced path, for `flow` findings. */
   flow?: {
     source: { line: number; code: string };

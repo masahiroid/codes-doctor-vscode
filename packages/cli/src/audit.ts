@@ -17,6 +17,8 @@ export interface AuditSummary {
   rulesSource: string;
   rulesFrom: 'network' | 'cache';
   packs: Array<{ id: string; version: string; channel: string }>;
+  /** With --cwe: the CWEs asked for and the rules selected for them. */
+  cweFilter?: { cwes: string[]; rules: string[] };
   scannedFiles: number;
   /** Rules per audit status, e.g. { flow_detected: 2, manual_check_required: 5 }. */
   statuses: Record<string, number>;
@@ -99,7 +101,13 @@ export async function audit(engine: Engine, options: AuditOptions, toolVersion: 
   const manifestUrl = options.rulesUrl ?? rules.DEFAULT_MANIFEST_URL;
   const cacheDir = options.rulesCache ?? defaultCacheDir(rules, manifestUrl);
   const { ruleset, changes } = await loadRules(rules, manifestUrl, cacheDir, options.offline, notices);
-  const packs = selectPacks(ruleset.packs, options);
+  const packPicked = selectPacks(ruleset.packs, options);
+  // --cwe narrows the packs to the rules for those CWEs. The rules left out keep their evidence.
+  const cwes = options.cwes.length > 0 ? rules.parseCweList(options.cwes) : [];
+  const packs = cwes.length > 0 ? rules.selectRulesByCwe(packPicked, cwes) : packPicked;
+  if (cwes.length > 0 && packs.length === 0) throw new Error(`No rule of the selected packs checks for ${cwes.join(', ')}`);
+  const selectedKeys = new Set(packs.flatMap((pack) => pack.rules.map((rule) => `${pack.id}/${rule.id}`)));
+  const outOfScope = new Set(packPicked.flatMap((pack) => pack.rules.map((rule) => `${pack.id}/${rule.id}`)).filter((key) => !selectedKeys.has(key)));
 
   // The engine's flow functions, typed as the opaque interface the rules modules take (as the extension does).
   const flow = engine as unknown as import('../vendor/csap-en/securityRules').FlowEngine;
@@ -134,7 +142,7 @@ export async function audit(engine: Engine, options: AuditOptions, toolVersion: 
       evidenceCheck = rules.checkEvidence(packs, existing, options.target, new Date(), report);
       failures.push(...evidenceCheck.failures.map((failure) => `evidence: ${failure}`));
     } else {
-      const update = rules.updateEvidence(packs, existing, options.target, report);
+      const update = rules.updateEvidence(packs, existing, options.target, report, outOfScope);
       evidence = update.evidence;
       await writeAtomic(options.evidencePath, `${JSON.stringify(update.evidence, null, 2)}\n`);
       evidenceSummary = { path: options.evidencePath, written: true, added: update.added.length, invalidated: update.invalidated.length, removed: update.removed.length };
@@ -154,7 +162,7 @@ export async function audit(engine: Engine, options: AuditOptions, toolVersion: 
     reportFiles.push(file);
   };
   if (options.formats.includes('json')) {
-    await write('security-audit.json', `${JSON.stringify({ ...report, ...(changes ? { rulesetChanges: changes } : {}), ...(evidenceCheck ? { evidenceCheck } : {}) }, null, 2)}\n`);
+    await write('security-audit.json', `${JSON.stringify({ ...report, ...(cwes.length > 0 ? { cweFilter: { cwes } } : {}), ...(changes ? { rulesetChanges: changes } : {}), ...(evidenceCheck ? { evidenceCheck } : {}) }, null, 2)}\n`);
   }
   if (options.formats.includes('csv')) {
     await write('security-audit.csv', rules.auditReportToCsv(report));
@@ -170,6 +178,7 @@ export async function audit(engine: Engine, options: AuditOptions, toolVersion: 
     rulesSource: manifestUrl,
     rulesFrom: ruleset.source,
     packs: packs.map((pack) => ({ id: pack.id, version: pack.version, channel: pack.channel })),
+    ...(cwes.length > 0 ? { cweFilter: { cwes, rules: [...selectedKeys] } } : {}),
     scannedFiles: outcome.scanned,
     statuses,
     findings,
@@ -187,6 +196,7 @@ const count = (changes: RulesetChanges) => Object.values(changes).reduce((sum, l
 export function formatAuditSummary(summary: AuditSummary): string {
   const lines = [
     `Rules: ${summary.rulesetVersion} (${summary.rulesFrom === 'network' ? 'downloaded' : 'cached'}) — ${summary.packs.map((pack) => `${pack.id} ${pack.version} [${pack.channel}]`).join(', ')}`,
+    ...(summary.cweFilter ? [`CWE filter: ${summary.cweFilter.cwes.join(', ')} — ${summary.cweFilter.rules.length} rule(s): ${summary.cweFilter.rules.join(', ')}`] : []),
     `Scanned files: ${summary.scannedFiles}`,
     `Results: ${Object.entries(summary.statuses).map(([status, n]) => `${status} ${n}`).join(', ')}`,
     `Input flows / missing ownership checks: ${summary.findings}`,

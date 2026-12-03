@@ -1,3 +1,4 @@
+import { ruleCwes } from './cwe';
 import { ruleDigest } from './ruleset';
 import type { SecurityPack } from './ruleset';
 import { ruleKey } from './scan';
@@ -87,6 +88,7 @@ export function buildAuditReport(
       category: rule.category,
       severity: rule.severity,
       owaspCategory: rule.owaspCategory ?? '',
+      cwe: ruleCwes(rule),
       excelColumn: rule.excelColumn,
       actionRequired: rule.actionRequired,
       verification: 'manual' as const,
@@ -131,12 +133,13 @@ export function csvCell(value: unknown): string {
 }
 
 export function auditReportToCsv(report: AuditReport): string {
-  const header = ['pack_id', 'pack_version', 'channel', 'rule_id', 'title', 'severity', 'owasp_category', 'excel_column', 'action_required', 'method', 'status', 'candidate_count', 'locations', 'source_urls', 'endpoints_missing', 'endpoints_unverified', 'endpoints_checked'];
+  const header = ['pack_id', 'pack_version', 'channel', 'rule_id', 'title', 'severity', 'owasp_category', 'excel_column', 'action_required', 'method', 'status', 'candidate_count', 'locations', 'source_urls', 'endpoints_missing', 'endpoints_unverified', 'endpoints_checked', 'cwe'];
   const lines = report.rules.map((rule) => [
     rule.packId, rule.packVersion, rule.channel, rule.ruleId, rule.title, rule.severity, rule.owaspCategory, rule.excelColumn, rule.actionRequired,
     rule.method, rule.status, rule.candidateCount, rule.locations.map((l) => `${l.file}:${l.line}`).join('; '), rule.sourceUrls.join(' '),
     // Access (BOLA) rules only; empty for other methods.
     ...(rule.endpointSummary ? [rule.endpointSummary.missing, rule.endpointSummary.unverified, rule.endpointSummary.checked] : ['', '', '']),
+    (rule.cwe ?? []).join(' '),
   ].map(csvCell).join(','));
   // The BOM lets Excel open the Japanese text as UTF-8.
   return `﻿${[header.join(','), ...lines].join('\r\n')}\r\n`;

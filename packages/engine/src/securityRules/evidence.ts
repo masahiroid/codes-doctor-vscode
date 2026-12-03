@@ -95,8 +95,10 @@ function analysisOf(report: AuditReport | undefined, packId: string, ruleId: str
  * still match; otherwise the entry starts over as `pending`, with the old review under `superseded`.
  * Entries of packs not in `packs` are left as they are, so emergency and baseline reviews can be run
  * separately against one file. The automatic result of `report` is attached to each entry.
+ * `keep` lists rules (`packId/ruleId`) of the selected packs that were left out of this run (e.g. by
+ * a CWE filter); their entries stay as they are instead of being removed.
  */
-export function updateEvidence(packs: SecurityPack[], existing: EvidenceFile | undefined, target: string, report?: AuditReport): EvidenceUpdate {
+export function updateEvidence(packs: SecurityPack[], existing: EvidenceFile | undefined, target: string, report?: AuditReport, keep: ReadonlySet<string> = new Set()): EvidenceUpdate {
   if (!target.trim()) throw new Error('An evidence target (service and environment) is required');
   if (existing && existing.target && existing.target !== target) {
     throw new Error(`The evidence file is for "${existing.target}", not "${target}"`);
@@ -144,7 +146,7 @@ export function updateEvidence(packs: SecurityPack[], existing: EvidenceFile | u
   }
   const removed: string[] = [];
   for (const [key, entry] of previous) {
-    if (selected.has(text(entry.pack_id))) removed.push(key);
+    if (selected.has(text(entry.pack_id)) && !keep.has(key)) removed.push(key);
     else results.push(entry);
   }
   const { results: _ignored, target: _target, ...rest } = existing ?? { results: [], target };

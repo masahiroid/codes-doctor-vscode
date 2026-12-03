@@ -58,6 +58,7 @@ export const TOOLS = [
         path: pathProperty,
         file: { type: 'string', description: 'Only findings in this file (relative to the analyzed folder)' },
         category: { type: 'string', description: 'Only this category, e.g. "SQL Injection" (case insensitive)' },
+        cwe: { type: 'string', description: 'Only findings of this CWE, e.g. "CWE-89" or "89"' },
         min_severity: { type: 'string', enum: [...SEVERITY_ORDER], description: 'Only this severity or worse (default: low)' },
         include_pattern: { type: 'boolean', description: 'Also return findings without a traced flow' },
         include_tests: { type: 'boolean', description: 'Also return findings in test code' },
@@ -320,6 +321,9 @@ export class McpServer {
   private async taintFlows(args: Args) {
     const file = stringArg(args, 'file');
     const category = stringArg(args, 'category')?.toLowerCase();
+    const cweArg = stringArg(args, 'cwe');
+    const cwe = cweArg === undefined ? undefined : this.options.engine.securityRules.normalizeCwe(cweArg);
+    if (cweArg !== undefined && cwe === undefined) throw new ToolInputError(`Not a CWE identifier: ${cweArg}`);
     const minSeverity = enumArg(args, 'min_severity', SEVERITY_ORDER) ?? 'low';
     const includePattern = booleanArg(args, 'include_pattern');
     const includeTests = booleanArg(args, 'include_tests');
@@ -332,6 +336,7 @@ export class McpServer {
       && (includeTests || !issue.inTest)
       && SEVERITY_ORDER.indexOf(issue.type) >= threshold
       && (category === undefined || issue.category.toLowerCase() === category)
+      && (cwe === undefined || issue.cwe === cwe)
       && (wantedFile === undefined || relative(folder, path.resolve(folder, issue.filePath)) === wantedFile));
     matches.sort((a, b) => SEVERITY_ORDER.indexOf(b.type) - SEVERITY_ORDER.indexOf(a.type)
       || a.filePath.localeCompare(b.filePath) || (a.lineNumber ?? 0) - (b.lineNumber ?? 0));
@@ -342,6 +347,7 @@ export class McpServer {
       findings: matches.slice(0, limit).map((issue) => ({
         severity: issue.type,
         category: issue.category,
+        ...(issue.cwe ? { cwe: issue.cwe } : {}),
         file: relative(folder, path.resolve(folder, issue.filePath)),
         line: issue.lineNumber ?? null,
         description: issue.description,
