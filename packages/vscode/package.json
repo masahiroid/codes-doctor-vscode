@@ -333,7 +333,7 @@
     "publish:patch": "node ../../scripts/verify-install.mjs ../engine . && npm run vendor:csap && npm run build && npm run bundle && npx @vscode/vsce publish --no-dependencies patch",
     "publish:minor": "node ../../scripts/verify-install.mjs ../engine . && npm run vendor:csap && npm run build && npm run bundle && npx @vscode/vsce publish --no-dependencies minor",
     "publish:major": "node ../../scripts/verify-install.mjs ../engine . && npm run vendor:csap && npm run build && npm run bundle && npx @vscode/vsce publish --no-dependencies major",
-    "test": "npm run build && npm run bundle && node --test test/*.test.js",
+    "test": "npm run vendor:csap && npm run build && npm run bundle && node --test test/*.test.js",
     "build": "node node_modules/typescript-compiler/bin/tsc -p tsconfig.json",
     "typecheck": "node node_modules/typescript-compiler/bin/tsc -p tsconfig.json --noEmit",
     "test:browser": "npm run vendor:csap && npm run build && playwright test",

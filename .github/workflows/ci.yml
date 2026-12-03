@@ -58,7 +58,6 @@ jobs:
 
       - name: Extension tests
         run: |
-          npm run vendor:csap --prefix packages/vscode
           npm test --prefix packages/vscode
 
       - name: Browser tests
