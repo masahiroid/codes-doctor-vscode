@@ -168,3 +168,62 @@ test('listSourceFiles skips excluded folders and symbolic links, and counts unsu
   assert.deepEqual(listed.files.map((file) => path.relative(root, file).split(path.sep).join('/')), ['src/a.ts', 'src/b.php']);
   assert.equal(listed.unsupported, 2);
 });
+
+test('CWE: identifiers normalized, implied by detectors, declared by rules, and used to select rules', () => {
+  assert.equal(ja.normalizeCwe('cwe-89'), 'CWE-89');
+  assert.equal(ja.normalizeCwe(' 78 '), 'CWE-78');
+  assert.equal(ja.normalizeCwe(918), 'CWE-918');
+  for (const bad of ['CWE-', 'CWE-0', 'CWE-89a', 'SQLi', 0, -1, 1.5, null, {}]) assert.equal(ja.normalizeCwe(bad), undefined, String(bad));
+
+  assert.deepEqual(ja.detectorCwes({ type: 'taint', sinks: [{ builtin: 'SSRF' }, { builtin: 'Command Injection' }, { builtin: 'Code Injection' }, { callee: 'x' }] }), ['CWE-78', 'CWE-94', 'CWE-918']);
+  assert.deepEqual(ja.detectorCwes({ type: 'object_access', languages: ['php'] }), ['CWE-639']);
+  assert.deepEqual(ja.detectorCwes({ type: 'taint', sinks: [{ callee: 'run' }] }), []);
+  assert.deepEqual(ja.detectorCwes(undefined), []);
+
+  const packs = [
+    pack('em', '1', [
+      rule('SQLI', { detect: { type: 'taint', languages: ['typescript'], sinks: [{ builtin: 'SQL Injection' }] } }),
+      rule('DECLARED', { cwe: ['cwe-22', 22, 'nonsense'] }),
+      rule('NONE'),
+    ]),
+    pack('base', '1', [rule('BOLA', { detect: { type: 'object_access', languages: ['php'] } })], 'baseline'),
+  ];
+  const [sqli, declared, none] = packs[0].rules;
+  assert.deepEqual(declared.cwe, ['CWE-22'], 'declared CWEs are normalized and deduplicated; malformed ones dropped');
+  assert.equal(none.cwe, undefined);
+  assert.deepEqual(ja.ruleCwes(sqli), ['CWE-89']);
+  // The digest is of the rule as distributed, so parsing `cwe` does not change it.
+  assert.equal(ja.ruleDigest(declared), ja.sha256Hex(`${ja.canonicalJson(declared.raw)}\n`));
+
+  assert.deepEqual(ja.parseCweList(['89', 'CWE-22', 'cwe-89']), ['CWE-22', 'CWE-89']);
+  assert.throws(() => ja.parseCweList(['SQLi']), /Not a CWE identifier: SQLi/);
+  const selected = ja.selectRulesByCwe(packs, ['CWE-89', 'CWE-22']);
+  assert.deepEqual(selected.map((p) => [p.id, p.rules.map((r) => r.id)]), [['em', ['SQLI', 'DECLARED']]]);
+  assert.deepEqual(ja.selectRulesByCwe(packs, ['CWE-639']).map((p) => p.id), ['base']);
+  assert.deepEqual(ja.selectRulesByCwe(packs, ['CWE-79']), []);
+  assert.equal(packs[0].rules.length, 3, 'the original packs are not changed');
+
+  // The audit report and the CSV carry each rule's CWEs.
+  const audit = ja.buildAuditReport(selected, [], [], {
+    generatedAt: 'x', toolName: 't', toolVersion: '1', workspace: 'w', rulesetVersion: '1', source: 'cache',
+    scannedFiles: 0, skippedFiles: 0, testFilesExcluded: 0, filesByLanguage: {}, unsupportedFiles: 0,
+  });
+  assert.deepEqual(audit.rules.map((r) => r.cwe), [['CWE-89'], ['CWE-22']]);
+  const csv = ja.auditReportToCsv(audit).split('\r\n');
+  assert.ok(csv[0].endsWith(',endpoints_checked,cwe'));
+  assert.ok(csv[1].endsWith(',CWE-89'));
+  assert.equal(ja.submissionRows(audit)[0].at(-1), 'CWE');
+  assert.equal(ja.submissionRows(audit)[1].at(-1), 'CWE-89');
+});
+
+test('evidence: rules left out of a run (e.g. by --cwe) keep their entries', () => {
+  const full = [pack('em', '1', [rule('A'), rule('B')])];
+  const { evidence } = ja.updateEvidence(full, undefined, 't');
+  Object.assign(evidence.results[1], { status: 'pass', reviewer: 'r' });
+  const onlyA = [{ ...full[0], rules: [full[0].rules[0]] }];
+  const dropped = ja.updateEvidence(onlyA, evidence, 't');
+  assert.deepEqual(dropped.removed, ['em/B'], 'without keep, a rule missing from the pack is removed');
+  const kept = ja.updateEvidence(onlyA, evidence, 't', undefined, new Set(['em/B']));
+  assert.deepEqual(kept.removed, []);
+  assert.deepEqual(kept.evidence.results.map((e) => [e.rule_id, e.status]), [['A', 'pending'], ['B', 'pass']]);
+});

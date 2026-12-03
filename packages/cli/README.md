@@ -52,7 +52,7 @@ Checks a folder against the distributed security rules ([masahiroid/security-rul
 | --- | --- |
 | `security-audit.json` | The audit report: every rule with its result, locations and data flows, the ruleset version, and the changes since the last run |
 | `security-audit.csv` | The same per rule, one row each (machine-readable columns) |
-| `security-audit-sheet.csv`, `security-audit.xlsx` | The management sheet for submitting an advisory check: category, rule ID, item, file and line, automatic result, review status, fix needed, reviewer, date, evidence. The Excel file also lists each detected location. Labels follow `--lang` |
+| `security-audit-sheet.csv`, `security-audit.xlsx` | The management sheet for submitting an advisory check: category, rule ID, item, file and line, automatic result, review status, fix needed, reviewer, date, evidence, CWE. The Excel file also lists each detected location. Labels follow `--lang` |
 
 Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so a spreadsheet does not run them as formulas.
 
@@ -62,6 +62,7 @@ Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed wi
 | `--rules-cache <dir>` | Where the last verified rules are kept (default: the user cache folder, never the folder under review). The next download is compared with it |
 | `--offline` | Use the cached rules only |
 | `--channel <list>` / `--pack <list>` | Only these channels (`emergency`, `baseline`, `regulatory`) or pack IDs |
+| `--cwe <list>` | Only the rules for these CWEs, e.g. `CWE-89,CWE-78` (`89` also works). A rule's CWEs come from its `cwe` field and from its detector (SQL Injection CWE-89, Command Injection CWE-78, Code Injection CWE-94, Path Traversal CWE-22, SSRF CWE-918, XSS CWE-79, NoSQL Injection CWE-943, ownership checks CWE-639). Rules without a CWE are left out; the evidence of rules left out is kept |
 | `--format <list>` | `json`, `csv`, `xlsx` (default: all) |
 | `--evidence <file>` + `--target <name>` | Create or update the review evidence for a service and environment |
 | `--check` | Verify the evidence instead of updating it; exit code 1 unless every selected rule has a current review |
@@ -131,7 +132,7 @@ Runs Codes Doctor as an MCP (Model Context Protocol) server over stdio, so an ag
 | Tool | Returns |
 | --- | --- |
 | `analyze` | Technical debt and security scores, security findings by severity (traced flows and pattern matches), God Classes, circular dependencies and dependency vulnerabilities of a folder |
-| `get_taint_flow` | Security findings with the traced path from the input (source) through each step to the dangerous call (sink): file, line and code. Filters: `file`, `category`, `min_severity`, `include_pattern`, `include_tests`, `limit` |
+| `get_taint_flow` | Security findings with the traced path from the input (source) through each step to the dangerous call (sink): file, line and code. Each finding has its `cwe`. Filters: `file`, `category`, `cwe`, `min_severity`, `include_pattern`, `include_tests`, `limit` |
 | `get_god_classes` | Oversized classes, highest score first, with methods, lines, imports, properties, complexity and the reasons they were flagged. Filters: `min_rank`, `limit` |
 
 Each tool takes `path` (a folder relative to the root). The result of an analysis is reused by later calls until `refresh: true` is passed. `--lang ja` returns the findings' descriptions in Japanese.

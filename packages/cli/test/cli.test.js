@@ -143,6 +143,10 @@ test('parses audit options and keeps analyze and audit options apart', () => {
   assert.throws(() => parseCommand(['audit', '--evidence', 'e.json']), /--target/);
   assert.throws(() => parseCommand(['audit', '--check']), /--check needs/);
   assert.throws(() => parseCommand(['audit', '--fail-on', 'high']), /not an option of audit/);
+  assert.deepEqual(parseCommand(['audit', '--cwe', 'CWE-89, 78']).options.cwes, ['CWE-89', '78']);
+  assert.deepEqual(parseCommand(['audit']).options.cwes, []);
+  assert.throws(() => parseCommand(['audit', '--cwe', ' , ']), /--cwe needs/);
+  assert.throws(() => parseCommand(['analyze', '--cwe', '89']), /not an option of analyze/);
   assert.throws(() => parseCommand(['analyze', '--check']), /not an option of analyze/);
 });
 
@@ -196,6 +200,23 @@ test('audits a folder with distributed rules: reports, evidence, check, findings
 
     assert.equal(run('--offline', '--rules-cache', path.join(root, 'empty')).status, 2);
     assert.equal(run('--pack', 'nope').status, 2);
+
+    // --cwe: only the rules for that CWE are checked; the other rules keep their evidence.
+    const sqlOnly = run('--cwe', '89', '--evidence', evidence, '--target', 'svc/prod', '--json');
+    assert.equal(sqlOnly.status, 0, sqlOnly.stderr);
+    const filtered = JSON.parse(sqlOnly.stdout);
+    assert.deepEqual(filtered.cweFilter, { cwes: ['CWE-89'], rules: ['em/SQLI'] });
+    assert.deepEqual(filtered.statuses, { flow_detected: 1 });
+    assert.equal(filtered.evidence.removed, 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(evidence, 'utf8')).results.map((entry) => entry.rule_id).sort(), ['LOGS', 'SQLI']);
+    const auditJson = JSON.parse(fs.readFileSync(path.join(out, 'security-audit.json'), 'utf8'));
+    assert.deepEqual(auditJson.cweFilter, { cwes: ['CWE-89'] });
+    assert.deepEqual(auditJson.rules.map((r) => [r.ruleId, r.cwe]), [['SQLI', ['CWE-89']]]);
+    const none = run('--cwe', 'CWE-22');
+    assert.equal(none.status, 2);
+    assert.match(none.stderr, /No rule of the selected packs checks for CWE-22/);
+    assert.equal(run('--cwe', 'SQLi').status, 2);
+    assert.match(run('--cwe', 'CWE-89', '--format', 'json').stdout, /CWE filter: CWE-89 — 1 rule\(s\): em\/SQLI/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -224,6 +245,8 @@ test('mcp: serves analyze, get_taint_flow and get_god_classes over stdio, inside
     { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'get_god_classes', arguments: { limit: 0 } } },
     { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'delete_everything' } },
     { jsonrpc: '2.0', id: 10, method: 'unknown/method' },
+    { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'get_taint_flow', arguments: { path: 'repo', cwe: '94' } } },
+    { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'get_taint_flow', arguments: { path: 'repo', cwe: 'injection' } } },
     'not json',
   ];
   const run = spawnSync(process.execPath, [BIN, 'mcp', root], {
@@ -234,7 +257,7 @@ test('mcp: serves analyze, get_taint_flow and get_god_classes over stdio, inside
   // stdout carries protocol messages only; the engine's log goes to stderr.
   const replies = run.stdout.trim().split('\n').map((line) => JSON.parse(line));
   const byId = new Map(replies.map((reply) => [reply.id, reply]));
-  assert.equal(replies.length, 11, 'one reply per request, none for the notification');
+  assert.equal(replies.length, 13, 'one reply per request, none for the notification');
 
   assert.equal(byId.get(1).result.protocolVersion, '2025-06-18');
   assert.ok(byId.get(1).result.capabilities.tools);
@@ -250,6 +273,7 @@ test('mcp: serves analyze, get_taint_flow and get_god_classes over stdio, inside
   assert.equal(injection.file, 'b.ts');
   assert.equal(injection.line, 1);
   assert.equal(injection.confidence, 'flow');
+  assert.equal(injection.cwe, 'CWE-94');
   assert.ok(injection.flow.source && injection.flow.sink);
   assert.ok(flows.findings.every((item) => item.severity === 'high' || item.severity === 'critical'));
 
@@ -264,5 +288,10 @@ test('mcp: serves analyze, get_taint_flow and get_god_classes over stdio, inside
   assert.equal(byId.get(9).error.code, -32602);
   assert.equal(byId.get(10).error.code, -32601);
   assert.equal(byId.get(null).error.code, -32700);
+  const byCwe = byId.get(11).result.structuredContent;
+  assert.ok(byCwe.total >= 1);
+  assert.ok(byCwe.findings.every((item) => item.cwe === 'CWE-94'));
+  assert.equal(byId.get(12).result.isError, true);
+  assert.match(byId.get(12).result.content[0].text, /Not a CWE identifier/);
   assert.deepEqual(fs.readdirSync(repo).sort(), ['a.ts', 'b.ts', 'escape'], 'nothing is written into the analyzed folder');
 });

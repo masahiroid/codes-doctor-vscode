@@ -7,6 +7,11 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.7.0
+
+- **CWE**: Security rules and findings carry CWE identifiers. A rule's CWEs are those it declares in an optional `cwe` field plus those its detector implies (built-in sinks: Command Injection CWE-78, SQL Injection CWE-89, NoSQL Injection CWE-943, Code Injection CWE-94, Path Traversal CWE-22, SSRF CWE-918, XSS CWE-79; object access analysis CWE-639). They appear in the audit report (JSON, CSV) and as the last column of the management sheet. Data-flow findings of `analyze` carry `cwe` as well.
+- **CLI**: `codesdoctor audit --cwe <list>` checks only the rules for an advisory's CWEs (e.g. `--cwe CWE-89,CWE-78`). Rules without a CWE are left out, and evidence of the rules left out is kept. The MCP tool `get_taint_flow` returns each finding's `cwe` and takes a `cwe` filter.
+
 ## 7.6.1
 
 - Dependencies: `@typescript-eslint/typescript-estree` 8.74.0, which uses `minimatch` 11.0.9 and fixes GHSA-g3hv-75wg-m249 in the engine, CLI and extension. The allowlist exception now covers only the `minimatch` 10.2.6 used by the packaging tool `@vscode/vsce` (no stable release accepts the fix yet), and the `picomatch` exception was re-checked against typescript-estree 8.74.0.

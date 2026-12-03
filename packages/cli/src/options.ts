@@ -38,6 +38,8 @@ export interface AuditOptions {
   offline: boolean;
   channels: string[];
   packs: string[];
+  /** Only rules that check for one of these CWEs (as given; normalized and validated by the audit). */
+  cwes: string[];
   formats: AuditFormat[];
   evidencePath?: string;
   target?: string;
@@ -104,6 +106,9 @@ Audit options:
       --channel <list>       Only packs of these channels: emergency, baseline,
                              regulatory (comma separated)
       --pack <list>          Only these packs (comma separated ids)
+      --cwe <list>           Only rules for these CWEs, e.g. CWE-89,CWE-78 (from the
+                             rule's cwe field or its detector). Rules without a CWE
+                             are left out; evidence of other rules is kept
       --format <list>        Outputs: json, csv, xlsx (default: all)
       --lang <en|ja>         Sheet language (default: en)
       --evidence <file>      Create or update this evidence.json (needs --target)
@@ -141,6 +146,7 @@ export function parseCommand(argv: string[]): Command {
       offline: { type: 'boolean' },
       channel: { type: 'string' },
       pack: { type: 'string' },
+      cwe: { type: 'string' },
       format: { type: 'string' },
       evidence: { type: 'string' },
       target: { type: 'string' },
@@ -169,7 +175,7 @@ export function parseCommand(argv: string[]): Command {
   }
 
   const analyzeOnly = ['language', 'min-security', 'min-debt', 'fail-on', 'allow-incomplete-scan', 'verbose'] as const;
-  const auditOnly = ['rules', 'rules-cache', 'offline', 'channel', 'pack', 'format', 'evidence', 'target', 'check', 'fail-on-findings'] as const;
+  const auditOnly = ['rules', 'rules-cache', 'offline', 'channel', 'pack', 'cwe', 'format', 'evidence', 'target', 'check', 'fail-on-findings'] as const;
   const misplaced = (command === 'audit' ? analyzeOnly : auditOnly).find((name) => values[name] !== undefined);
   if (misplaced) throw new Error(`--${misplaced} is not an option of ${command}`);
 
@@ -182,6 +188,7 @@ export function parseCommand(argv: string[]): Command {
     if (badFormat || formats.length === 0) throw new Error(`--format must list: ${AUDIT_FORMATS.join(', ')}`);
     if (values.evidence !== undefined && !values.target?.trim()) throw new Error('--evidence needs --target (service and environment)');
     if (values.check && values.evidence === undefined) throw new Error('--check needs --evidence and --target');
+    if (values.cwe !== undefined && list(values.cwe).length === 0) throw new Error('--cwe needs at least one CWE identifier');
     return {
       kind: 'audit',
       options: {
@@ -193,6 +200,7 @@ export function parseCommand(argv: string[]): Command {
         offline: values.offline ?? false,
         channels,
         packs: list(values.pack),
+        cwes: list(values.cwe),
         formats: formats as AuditFormat[],
         evidencePath: values.evidence === undefined ? undefined : path.resolve(values.evidence),
         target: values.target?.trim(),

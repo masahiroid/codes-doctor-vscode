@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeCwe } from './cwe';
 
 /** Downloading, verifying and caching distributed rule packs (manifest + SHA-256-checked pack files). */
 
@@ -25,6 +26,11 @@ export interface SecurityRule {
   /** Deterministic detection (`detect: { type: taint, ... }`), run by the engine's data-flow analysis. */
   detect?: unknown;
   owaspCategory?: string;
+  /**
+   * CWE identifiers the rule declares (`cwe`), normalized to `CWE-n`. Optional; malformed entries
+   * are dropped. The detector's own CWEs are added by `ruleCwes`.
+   */
+  cwe?: string[];
   sourceUrls: string[];
   checkSteps: string[];
   excelColumn: string;
@@ -146,6 +152,12 @@ export function parseManifest(text: string): Manifest {
   return { version: str(data.version, 'version'), description: typeof data.description === 'string' ? data.description : '', packs };
 }
 
+function parseCwes(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cwes = [...new Set(value.map(normalizeCwe).filter((cwe): cwe is string => cwe !== undefined))];
+  return cwes.length > 0 ? cwes : undefined;
+}
+
 function parseRule(raw: unknown, index: number): SecurityRule {
   const rule = record(raw, `rules[${index}]`);
   const id = str(rule.id, `rules[${index}].id`);
@@ -161,6 +173,7 @@ function parseRule(raw: unknown, index: number): SecurityRule {
     pattern: rule.pattern === undefined ? undefined : str(rule.pattern, `${id}.pattern`),
     detect: rule.detect,
     owaspCategory: typeof rule.owasp_category === 'string' ? rule.owasp_category : undefined,
+    cwe: parseCwes(rule.cwe),
     sourceUrls: strings(rule.source_urls, `${id}.source_urls`).filter((url) => url.startsWith('https://')),
     checkSteps: strings(rule.check_steps, `${id}.check_steps`),
     excelColumn: str(excel.column, `${id}.excel_mapping.column`),

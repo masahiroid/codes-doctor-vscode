@@ -37,8 +37,8 @@ const METHOD_LABELS: Record<string, string> = {
   manual: '手動',
 };
 
-const HEADER = ['分類', 'パック', 'ルールID', '項目名', '重要度', '管理表の列', '判定方法', '自動判定', '件数', '対象ファイル・行', '点検ステータス', '是正要否', '担当者', '点検日時', '証跡', '備考'];
-const WIDTHS = [28, 22, 30, 36, 10, 24, 14, 24, 8, 40, 14, 12, 16, 22, 36, 30];
+const HEADER = ['分類', 'パック', 'ルールID', '項目名', '重要度', '管理表の列', '判定方法', '自動判定', '件数', '対象ファイル・行', '点検ステータス', '是正要否', '担当者', '点検日時', '証跡', '備考', 'CWE'];
+const WIDTHS = [28, 22, 30, 36, 10, 24, 14, 24, 8, 40, 14, 12, 16, 22, 36, 30, 18];
 const LOCATION_HEADER = ['ルールID', '項目名', 'ファイル', '行', '入力元', '到達先', '到達先のファイル'];
 const SHEET_NAMES = { results: '点検結果', locations: '検出箇所' };
 const NEEDS_ACTION = new Set(['flow_detected', 'owner_check_missing']);
@@ -69,7 +69,7 @@ export function submissionRows(report: AuditReport, evidence?: EvidenceFile): Ce
       METHOD_LABELS[rule.method] ?? rule.method, ANALYSIS_LABELS[rule.status] ?? rule.status, rule.candidateCount,
       rule.locations.map((location) => `${location.file}:${location.line}`).join('\n'),
       reviewLabel(current, rule.method), actionLabel(rule, current), current?.reviewer ?? '', current?.checked_at ?? '',
-      (current?.evidence ?? []).join('\n'), current?.reason ?? '',
+      (current?.evidence ?? []).join('\n'), current?.reason ?? '', (rule.cwe ?? []).join(' '),
     ];
   })];
 }

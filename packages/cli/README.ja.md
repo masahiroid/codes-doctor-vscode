@@ -52,7 +52,7 @@ codesdoctor audit [path] [options]
 | --- | --- |
 | `security-audit.json` | 監査レポート。ルールごとの判定、該当箇所とデータフロー、ルールセットの版、前回からのルール変更 |
 | `security-audit.csv` | ルールごとに1行（機械処理用の列） |
-| `security-audit-sheet.csv`、`security-audit.xlsx` | 注意喚起の点検提出用の管理表。分類、ルールID、項目名、対象ファイル・行、自動判定、点検ステータス、是正要否、担当者、点検日時、証跡。Excelには検出箇所の一覧シートも入ります。表記は `--lang` に従います |
+| `security-audit-sheet.csv`、`security-audit.xlsx` | 注意喚起の点検提出用の管理表。分類、ルールID、項目名、対象ファイル・行、自動判定、点検ステータス、是正要否、担当者、点検日時、証跡、CWE。Excelには検出箇所の一覧シートも入ります。表記は `--lang` に従います |
 
 `=`、`+`、`-`、`@`、タブ、改行で始まるセルには `'` を付け、表計算ソフトで式として実行されないようにします。
 
@@ -62,6 +62,7 @@ codesdoctor audit [path] [options]
 | `--rules-cache <dir>` | 検証済みルールの保存先（既定はユーザーのキャッシュフォルダ。点検対象のフォルダには置きません）。次回のダウンロードと比較します |
 | `--offline` | キャッシュ済みのルールだけを使う |
 | `--channel <list>` / `--pack <list>` | 対象のチャネル（`emergency`、`baseline`、`regulatory`）またはパックID |
+| `--cwe <list>` | このCWEに該当するルールだけを点検する（例: `CWE-89,CWE-78`。`89` でも可）。ルールのCWEは、ルールの `cwe` 項目と検出器（SQLインジェクション CWE-89、コマンド実行 CWE-78、コード実行 CWE-94、パストラバーサル CWE-22、SSRF CWE-918、XSS CWE-79、NoSQLインジェクション CWE-943、所有者照合 CWE-639）から決まります。CWEのないルールは対象外です。対象外のルールの証跡は残します |
 | `--format <list>` | `json`、`csv`、`xlsx`（既定はすべて） |
 | `--evidence <file>` と `--target <name>` | サービスと環境を指定して、点検の証跡を作成・更新する |
 | `--check` | 証跡を更新せずに検証する。選んだ全ルールに有効な点検結果がなければ終了コード1 |
@@ -131,7 +132,7 @@ Codes Doctor を stdio の MCP（Model Context Protocol）サーバーとして�
 | ツール | 返す内容 |
 | --- | --- |
 | `analyze` | フォルダの技術的負債・セキュリティのスコア、重大度別のセキュリティ検出（経路を追跡したもの・パターン一致のみのもの）、God Class、循環依存、依存パッケージの脆弱性 |
-| `get_taint_flow` | 入力元（source）から各ステップを経て危険な処理（sink）に届く経路付きのセキュリティ検出。ファイル・行・コードを返します。絞り込み: `file`、`category`、`min_severity`、`include_pattern`、`include_tests`、`limit` |
+| `get_taint_flow` | 入力元（source）から各ステップを経て危険な処理（sink）に届く経路付きのセキュリティ検出。ファイル・行・コードを返します。各検出に `cwe` が付きます。絞り込み: `file`、`category`、`cwe`、`min_severity`、`include_pattern`、`include_tests`、`limit` |
 | `get_god_classes` | 肥大化したクラスをスコアの高い順に、メソッド数・行数・import数・プロパティ数・複雑度・指摘理由とともに返します。絞り込み: `min_rank`、`limit` |
 
 各ツールは `path`（root からの相対フォルダ）を受け取ります。解析結果は、`refresh: true` を渡すまで後の呼び出しで再利用します。`--lang ja` で検出の説明文を日本語で返します。

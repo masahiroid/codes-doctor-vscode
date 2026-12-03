@@ -7,6 +7,11 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.7.0
+
+- **CWE**: セキュリティルールと検出結果にCWE番号を付けるようにしました。ルールのCWEは、任意項目 `cwe` で宣言したものと、検出器から決まるもの（組み込みの危険箇所: コマンド実行 CWE-78、SQLインジェクション CWE-89、NoSQLインジェクション CWE-943、コード実行 CWE-94、パストラバーサル CWE-22、SSRF CWE-918、XSS CWE-79。所有者照合の判定 CWE-639）を合わせたものです。監査レポート（JSON・CSV）と管理表の最後の列に出ます。`analyze` のデータフロー検出にも `cwe` が付きます。
+- **CLI**: `codesdoctor audit --cwe <list>` で、注意喚起のCWEに該当するルールだけを点検できるようにしました（例: `--cwe CWE-89,CWE-78`）。CWEのないルールは対象外になり、対象外のルールの証跡はそのまま残ります。MCP の `get_taint_flow` は各検出の `cwe` を返し、`cwe` で絞り込めます。
+
 ## 7.6.1
 
 - 依存関係: `@typescript-eslint/typescript-estree` を 8.74.0 に更新。`minimatch` 11.0.9 を使うようになり、engine・CLI・拡張機能で GHSA-g3hv-75wg-m249 を解消しました。許可リストの例外は、パッケージ作成ツール `@vscode/vsce` が使う `minimatch` 10.2.6（修正版を受け入れる安定版がまだない）だけに絞りました。`picomatch` の例外は typescript-estree 8.74.0 で再確認しました。
