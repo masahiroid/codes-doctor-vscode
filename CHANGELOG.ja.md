@@ -7,6 +7,10 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.7.1
+
+- 依存関係: engine・CLI・拡張機能で DOMPurify を 3.5.1（GHSA-hrxw-jjj6-2g2j。HTMLレポートで使用）、minimatch を 11.0.12（GHSA-3924-r96c-gp9w。@typescript-eslint/typescript-estree 経由）に更新しました。
+
 ## 7.7.0
 
 - **CWE**: セキュリティルールと検出結果にCWE番号を付けるようにしました。ルールのCWEは、任意項目 `cwe` で宣言したものと、検出器から決まるもの（組み込みの危険箇所: コマンド実行 CWE-78、SQLインジェクション CWE-89、NoSQLインジェクション CWE-943、コード実行 CWE-94、パストラバーサル CWE-22、SSRF CWE-918、XSS CWE-79。所有者照合の判定 CWE-639）を合わせたものです。監査レポート（JSON・CSV）と管理表の最後の列に出ます。`analyze` のデータフロー検出にも `cwe` が付きます。

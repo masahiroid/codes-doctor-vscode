@@ -7,6 +7,10 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.7.1
+
+- Dependencies: DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, used by the HTML report) and minimatch 11.0.12 (GHSA-3924-r96c-gp9w, via @typescript-eslint/typescript-estree) in the engine, CLI and extension.
+
 ## 7.7.0
 
 - **CWE**: Security rules and findings carry CWE identifiers. A rule's CWEs are those it declares in an optional `cwe` field plus those its detector implies (built-in sinks: Command Injection CWE-78, SQL Injection CWE-89, NoSQL Injection CWE-943, Code Injection CWE-94, Path Traversal CWE-22, SSRF CWE-918, XSS CWE-79; object access analysis CWE-639). They appear in the audit report (JSON, CSV) and as the last column of the management sheet. Data-flow findings of `analyze` carry `cwe` as well.
