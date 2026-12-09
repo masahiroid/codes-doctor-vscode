@@ -24,7 +24,8 @@ const NEST_DECORATORS = /^(Get|Post|Put|Patch|Delete|All|Options|Head)$/;
 export type RouteTable = Map<string, string[]>;
 
 const unquote = (text: string) => text.replace(/^['"`]|['"`]$/g, '');
-const join = (...parts: string[]) => `/${parts.map((part) => part.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/')}`;
+// Split instead of trimming with a regular expression: paths come from the scanned code.
+const join = (...parts: string[]) => `/${parts.flatMap((part) => part.split('/')).filter(Boolean).join('/')}`;
 const shortClass = (name: string) => name.replace(/::class$/, '').split('\\').at(-1) ?? name;
 
 /** The string literal value of a node, or undefined when it is not a plain string. */
@@ -38,11 +39,12 @@ function literal(node: Node | undefined): string | undefined {
 
 /** `/orders/[id]` from `src/app/(shop)/orders/[id]/route.ts`; undefined outside an App Router `app` folder. */
 export function nextRoutePath(filePath: string): string | undefined {
-  const normalized = filePath.split('\\').join('/');
-  const match = /(?:^|\/)app\/((?:[^/]+\/)*)route\.(?:[cm]?[jt]sx?)$/.exec(normalized);
-  if (!match) return undefined;
+  const parts = filePath.split(/[\\/]/);
+  if (!/^route\.[cm]?[jt]sx?$/.test(parts.at(-1) ?? '')) return undefined;
+  const app = parts.lastIndexOf('app', parts.length - 2);
+  if (app < 0) return undefined;
   // Route groups `(name)` and parallel route slots `@name` do not appear in the URL.
-  const segments = match[1].split('/').filter((segment) => segment && !/^\(.*\)$/.test(segment) && !segment.startsWith('@'));
+  const segments = parts.slice(app + 1, -1).filter((segment) => segment && !(segment.startsWith('(') && segment.endsWith(')')) && !segment.startsWith('@'));
   return join(...segments);
 }
 
