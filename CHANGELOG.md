@@ -7,6 +7,10 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.8.1
+
+- Dependencies: the packaging tool @vscode/vsce now uses minimatch 11.0.12 through an npm override (its latest stable release, 4.1.1, still asks for ^10.2.6). vsce only calls minimatch(path, pattern, { dot: true }), which is unchanged in 11.x, and the packaged file list is identical. This resolves GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, and their allowlist entries are removed.
+
 ## 7.8.0
 
 - **Route definitions**: BOLA endpoints are named by their HTTP method and path from NestJS (`@Controller` with `@Get`, `@Post` …), Next.js Route Handlers (`export function GET` in `app/**/route.ts`, path from the file location) and Laravel (`routes/*.php`: `Route::get` and other methods with `[Controller::class, 'method']`, `'Controller@method'` or a closure, `Route::resource` / `Route::apiResource`; `/api` prefix for `routes/api.php`), in addition to Express-style inline registration. A routed handler is listed even when it reads no ID.

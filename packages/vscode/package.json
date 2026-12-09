@@ -2,7 +2,7 @@
   "name": "codes-doctor",
   "displayName": "Codes Doctor",
   "description": "%extension.description%",
-  "version": "7.8.0",
+  "version": "7.8.1",
   "publisher": "masahirocom",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -356,5 +356,10 @@
   "allowScripts": {
     "esbuild": false,
     "@vscode/vsce-sign": false
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.12"
+    }
   }
 }

@@ -1,17 +1,5 @@
 [
   {
-    "id": "GHSA-g3hv-75wg-m249",
-    "package": "minimatch@10.2.6",
-    "reason": "Development dependency of @vscode/vsce only (vsce 4.1.1, the latest stable release, requires minimatch ^10.2.6; minimatch >=11.0.1 is accepted only by the 4.1.2 prereleases). The runtime path through @typescript-eslint/typescript-estree is fixed (8.74.0, minimatch 11.0.9). vsce runs only when packaging this repository and matches .vscodeignore patterns written in this repository, never untrusted user-supplied patterns, and does not set optimizationLevel >= 2. Remove when a stable @vscode/vsce accepts minimatch >=11.0.1.",
-    "expires": "2026-12-14"
-  },
-  {
-    "id": "GHSA-c859-jr93-m5j4",
-    "package": "minimatch@10.2.6",
-    "reason": "Development dependency of @vscode/vsce only (vsce 4.1.1, the latest stable release, requires minimatch ^10.2.6; the fix is in minimatch 11.0.8). The advisory concerns minimatch.escape(); vsce 4.1.1 never calls escape() and only calls minimatch() to match .vscodeignore and files patterns written in this repository (out/package.js). The runtime path through @typescript-eslint/typescript-estree uses minimatch 11.0.9, which is not affected. Remove when a stable @vscode/vsce accepts minimatch >=11.0.8.",
-    "expires": "2026-12-14"
-  },
-  {
     "id": "GHSA-fc5q-39xc-vjpf",
     "package": "picomatch@4.0.7",
     "reason": "Transitive dependency of @typescript-eslint/typescript-estree through tinyglobby; no fixed picomatch release exists (4.0.7 is the last affected). typescript-estree (re-checked at 8.74.0) calls tinyglobby only in resolveProjectList, for the `project` parser option; the engine, CLI and extension call parse() only and never pass `project`, so no glob pattern, user-supplied or otherwise, reaches picomatch. Remove when a fixed picomatch is released.",

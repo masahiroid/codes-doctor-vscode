@@ -7,6 +7,10 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.8.1
+
+- 依存関係: パッケージ作成ツール `@vscode/vsce` が使う minimatch を、npm の overrides で 11.0.12 にしました（vsce の最新の安定版 4.1.1 は ^10.2.6 を要求したまま）。vsce が呼ぶのは `minimatch(path, pattern, { dot: true })` だけで、11.x でも変わらず、パッケージに含まれるファイルの一覧も同一です。GHSA-g3hv-75wg-m249 と GHSA-c859-jr93-m5j4 を解消し、許可リストの例外を削除しました。
+
 ## 7.8.0
 
 - **ルート定義**: BOLA判定のエンドポイントに、ルート定義から読み取ったHTTPメソッドとパスを付けます。Express形式のインライン登録に加え、NestJS（`@Controller` と `@Get`・`@Post` など）、Next.js の Route Handlers（`app/**/route.ts` の `export function GET` など。パスはファイルの場所から決定）、Laravel（`routes/*.php` の `Route::get` 等の `[Controller::class, 'method']`・`'Controller@method'`・クロージャ、`Route::resource`・`Route::apiResource`。`routes/api.php` には `/api` を付与）に対応しました。ルート定義のある処理は、IDを読んでいなくても一覧に出ます。
