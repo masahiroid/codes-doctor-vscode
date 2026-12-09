@@ -37,6 +37,11 @@ export interface FlowSpec<C extends string = SinkCategory> {
   /** Validation checks that make an expression clean where they are known to hold. */
   guards?: GuardSpec;
   sinks: readonly SinkRule<C>[];
+  /**
+   * Parameters of a function that hold request input because of how the function is routed
+   * (`@Param('id') id` in NestJS, `$id` of a Laravel action for `/orders/{id}`). Returns their name nodes.
+   */
+  parameterSources?: (scope: Node) => Node[];
   /** Assignments that are sinks themselves (`el.innerHTML = value`). */
   sinkAssignments?: ReadonlyArray<{ category: C; target: RegExp }>;
   /** Statements that are sinks for any value inside them (PHP `echo`). */

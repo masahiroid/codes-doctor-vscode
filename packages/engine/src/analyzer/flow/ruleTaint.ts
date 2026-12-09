@@ -203,7 +203,7 @@ export async function analyzeAccessRules(rules: readonly CompiledTaintRule[], la
     }
     results.push(index
       ? await analyzeAccessWithIndex(index, { path: filePath, grammar }, content, rule.access, rule.id)
-      : await analyzeAccess(grammar, content, rule.access));
+      : await analyzeAccess(grammar, content, { filePath, ...rule.access }));
   }
   return results;
 }

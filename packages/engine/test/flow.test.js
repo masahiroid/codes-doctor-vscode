@@ -378,6 +378,8 @@ router.patch('/payload/:id', async (req, res) => {
     'DELETE /authorized/:id=owner_checked',
     'GET /role/:id=owner_check_missing',
     'GET /field/:id=owner_field_unverified',
+    // Routed handlers are endpoints even when they read no identifier.
+    'POST /login=no_object_access',
     'PATCH /payload/:id=owner_check_missing',
   ]);
   assert.equal(endpoints[0].findings[0].sink.line, 2);
@@ -410,6 +412,82 @@ class OrderController {
   }
 }`;
   assert.deepEqual((await analyzeAccess('php', laravel)).map((e) => `${e.function}=${e.status}`), ['show=owner_checked', 'update=owner_check_missing']);
+});
+
+test('route definitions: NestJS, Next.js Route Handlers and Laravel routes name endpoints and their parameters', async () => {
+  const { analyzeAccess } = require('../dist/analyzer/flow/access');
+  const { buildFlowIndex, accessSpecsFor, analyzeAccessWithIndex } = require('../dist/analyzer/flow/project');
+  const { nextRoutePath, pathParameters } = require('../dist/analyzer/flow/routes');
+  const summary = (endpoints) => endpoints.map((e) => `${e.function ?? '-'}|${e.route ?? '-'}|${e.status}`);
+
+  const nest = `@Controller('orders')
+export class OrdersController {
+  @Get(':id')
+  findOne(@Param('id') id: string) { return this.repo.findOneBy({ id }); }
+  @Get()
+  list(@Query('q') q: string) { return this.repo.find({ where: { name: q } }); }
+  @Delete(':id')
+  remove(@Param('id') id: string, @Req() req) { if (order.ownerId !== req.user.id) throw new Error(); return this.repo.delete(id); }
+  helper(id: string) { return this.repo.findOneBy({ id }); }
+}`;
+  assert.deepEqual(summary(await analyzeAccess('typescript', nest)), [
+    'findOne|GET /orders/:id|owner_check_missing',
+    'list|GET /orders|no_object_access',
+    'remove|DELETE /orders/:id|owner_checked',
+  ]);
+
+  const next = `export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return prisma.order.findUnique({ where: { id } });
+}
+export async function POST(request: Request) {
+  return prisma.order.findUnique({ where: { id: request.nextUrl.searchParams.get('orderId') } });
+}`;
+  assert.deepEqual(summary(await analyzeAccess('typescript', next, { filePath: 'src/app/(shop)/orders/[id]/route.ts' })), [
+    'GET|GET /orders/[id]|owner_check_missing',
+    'POST|POST /orders/[id]|owner_check_missing',
+  ]);
+  // The same functions outside an App Router route file are not handlers.
+  assert.deepEqual(summary(await analyzeAccess('typescript', next, { filePath: 'src/lib/orders.ts' })), ['POST|-|owner_check_missing']);
+  assert.equal(nextRoutePath('app/route.ts'), '/');
+  assert.equal(nextRoutePath('app/@modal/(group)/a/[...slug]/route.js'), '/a/[...slug]');
+  assert.deepEqual(pathParameters('GET /a/{id}/b/{slug?}/:x/[y]'), ['id', 'slug', 'x', 'y']);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cd-routes-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'routes'));
+    fs.writeFileSync(path.join(dir, 'routes', 'api.php'), `<?php
+Route::get('/orders/{id}', [OrderController::class, 'show']);
+Route::middleware('auth')->put('/orders/{id}', 'App\\Http\\Controllers\\OrderController@update');
+Route::apiResource('invoices', InvoiceController::class);
+Route::get('/closure/{id}', function ($id) { return Order::find($id); });
+`);
+    fs.writeFileSync(path.join(dir, 'Controllers.php'), `<?php
+class OrderController {
+  public function show($id) { return Order::where('id', $id)->where('user_id', auth()->id())->first(); }
+  public function update(Request $request, $id) { return Order::findOrFail($id); }
+  public function helper($id) { return Order::find($id); }
+}
+class InvoiceController {
+  public function show($invoice) { return Invoice::find($invoice); }
+  public function index() { return Invoice::all(); }
+}
+`);
+    const files = ['routes/api.php', 'Controllers.php'].map((name) => ({ path: path.join(dir, name), grammar: 'php' }));
+    const index = await buildFlowIndex(files, accessSpecsFor, async (file) => fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(index.routes.get('InvoiceController@show'), ['GET /api/invoices/{invoice}']);
+    assert.equal(index.routes.has('InvoiceController@create'), false);
+    const [routesFile, controllers] = await Promise.all(files.map((file) => analyzeAccessWithIndex(index, file, fs.readFileSync(file.path, 'utf8'))));
+    assert.deepEqual(summary(routesFile), ['-|GET /api/closure/{id}|owner_check_missing']);
+    assert.deepEqual(summary(controllers), [
+      'show|GET /api/orders/{id}|owner_checked',
+      'update|PUT /api/orders/{id}|owner_check_missing',
+      'show|GET /api/invoices/{invoice}|owner_check_missing',
+      'index|GET /api/invoices|no_object_access',
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('object access rules compile from rule packs and report endpoints', async () => {

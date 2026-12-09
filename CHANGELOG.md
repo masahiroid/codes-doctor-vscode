@@ -7,6 +7,11 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.8.0
+
+- **Route definitions**: BOLA endpoints are named by their HTTP method and path from NestJS (`@Controller` with `@Get`, `@Post` …), Next.js Route Handlers (`export function GET` in `app/**/route.ts`, path from the file location) and Laravel (`routes/*.php`: `Route::get` and other methods with `[Controller::class, 'method']`, `'Controller@method'` or a closure, `Route::resource` / `Route::apiResource`; `/api` prefix for `routes/api.php`), in addition to Express-style inline registration. A routed handler is listed even when it reads no ID.
+- **Object access analysis**: NestJS `@Param()` arguments and `@Query()` / `@Body()` arguments named like an ID, the second parameter of a Next.js Route Handler (`{ params }`), `searchParams.get('id')`, and Laravel action parameters named like a path parameter of their route count as requested IDs. Group prefixes, NestJS global prefixes and Laravel implicit model binding are not followed. Benchmark results (Juice Shop, DVWA) are unchanged.
+
 ## 7.7.1
 
 - Dependencies: DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, used by the HTML report) and minimatch 11.0.12 (GHSA-3924-r96c-gp9w, via @typescript-eslint/typescript-estree) in the engine, CLI and extension.

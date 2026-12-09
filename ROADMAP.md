@@ -41,7 +41,7 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - **入口ごとの対策表**: エンドポイントごとに、認証・所有者照合・SQL・SSRF・コマンド実行を「確認済み/要確認/対象外」で一覧します。パネルとレポートの両方に出します。
 - 配信ルールで、否定条件（`sanitizers_required` 相当）を書けるようにします。
 
-7.2.0の結果: ファイルをまたぐ追跡（相対 import / require と、名前が一つに決まる関数・メソッド）と、BOLA判定（所有者照合あり / 所有者項目で絞り込み・要確認 / 所有者照合なし）を実装し、配信ルールの `detect: { type: object_access }` で使えるようにしました。BOLAの精度は DVWA で本物18・誤検知0、Juice Shop で本物10・誤検知15（公開データ8、ミドルウェアが設定する所有者5ほか）です。エンドポイントの列挙は Express 形式のインライン登録だけで、NestJS・Next.js・Laravel のルート定義の解析は未対応です（ハンドラー自体は判定します）。
+7.2.0の結果: ファイルをまたぐ追跡（相対 import / require と、名前が一つに決まる関数・メソッド）と、BOLA判定（所有者照合あり / 所有者項目で絞り込み・要確認 / 所有者照合なし）を実装し、配信ルールの `detect: { type: object_access }` で使えるようにしました。BOLAの精度は DVWA で本物18・誤検知0、Juice Shop で本物10・誤検知15（公開データ8、ミドルウェアが設定する所有者5ほか）です。NestJS・Next.js・Laravel のルート定義の解析は7.8.0で対応しました。
 
 ## 7.3 — 構文パターン一致と対応言語の拡大（7.3.0で対応完了）
 
@@ -113,6 +113,17 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - 監査レポート（JSON・CSV）と管理表にCWE列を加えました。`analyze` のデータフロー検出と MCP の `get_taint_flow` にも `cwe` が付きます。
 - 現行の配信ルール（security-rules 2.1.0）では、データフロー判定の4項目（SQL・コマンド/コード実行・SSRF）にCWEが付きます。手動確認の項目にはまだ付きません。
 - 未対応: security-rules のスキーマにはまだ `cwe` がなく、ルール側で宣言できません（スキーマ側の追加が必要）。CVEからCWEを引く処理（NVD等の参照）は行いません。
+
+## 7.8 — ルート定義の解析（7.8.0で対応）
+
+7.2で未対応だった、NestJS・Next.js・Laravel のルート定義の解析です。
+
+7.8.0の結果:
+
+- エンドポイントに、ルート定義から読み取ったHTTPメソッドとパスを付けます。対象は、Express形式のインライン登録、NestJS の `@Controller` と `@Get` 等のデコレーター、Next.js の Route Handlers（`app/**/route.ts`、パスはファイルの場所から決定）、Laravel の `routes/*.php`（`Route::get` 等、`Route::resource`・`Route::apiResource`、`routes/api.php` の `/api`）です。ルート定義のある処理は、IDを読んでいなくても一覧に出ます。
+- ルートで決まる引数を入力元として扱います。NestJS の `@Param()` と、名前がIDを表す `@Query()`・`@Body()`、Next.js の Route Handler の第2引数（`{ params }`）、ルートのパスパラメータと同名の Laravel のアクションの引数です。
+- Juice Shop（Express）と DVWA（素のPHP）の測定結果は変わりません（どちらもこれらのフレームワークを使っていないため）。NestJS・Next.js・Laravel の実プロジェクトでの精度は未測定です。
+- 未対応: `Route::prefix(...)->group(...)` の接頭辞、NestJS のグローバル接頭辞、変数経由のルート登録、Laravel の暗黙のモデル結合（`show(Order $order)`）。
 
 ## 8.x — 脆弱性情報との連携（検討）
 

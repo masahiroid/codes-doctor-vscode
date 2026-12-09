@@ -125,6 +125,8 @@ Codes Doctor は LLM（OpenAI、Anthropic、または VS Code が提供するモ
 
 ログイン中のユーザーとは、`req.user`、`req.session`、`$_SESSION`、`auth()`、`Auth::`、`$request->user()`、`currentUser` などの名前と、それらから代入された変数です。Cookieは利用者が設定できるため含めません。IDの数値変換や形式チェックは根拠になりません。オブジェクトを公開してよいかはコードから判断できないため、公開データ（商品、公開レビューなど）の参照も検出されます。ルールでは、プロジェクト独自のログイン中のユーザーの式（`owner_references`）と認可の呼び出し（`authorization_calls`）を追加できます。
 
+処理には、ルート定義から読み取ったHTTPメソッドとパス（`GET /orders/:id` など）を付けます。読み取るのは、Express形式のインライン登録（`router.get('/orders/:id', ...)`）、NestJS の `@Controller` と `@Get`・`@Post` などのデコレーター、Next.js の Route Handlers（`app/**/route.ts` の `export function GET` など。パスはファイルの場所から決め、`(group)` と `@slot` のフォルダは除きます）、Laravel の `routes/*.php`（`Route::get` 等の `[Controller::class, 'method']`・`'Controller@method'`・クロージャ、`Route::resource`・`Route::apiResource`。`routes/api.php` には既定の `/api` を付けます）です。ルート定義のある処理は、IDを読んでいなくても一覧に出ます。NestJS の `@Param()`（すべて）と、名前がIDを表す `@Query()`・`@Body()` の引数、Next.js の Route Handler の第2引数（`{ params }`）、ルートのパスパラメータと同名の Laravel のアクションの引数（`/orders/{id}` の `$id`）は、リクエストで指定されたIDとして扱います。`Route::prefix(...)->group(...)` の接頭辞、NestJS のグローバル接頭辞、変数経由のルート登録、Laravel の暗黙のモデル結合（`show(Order $order)`）は追跡しません。
+
 コミットを固定した、意図的に脆弱なアプリでの測定結果です（テストコードを除く）。すべての検出を人手で判定しており、本物の検出が消えるか、未判定の検出が増えるとCIが失敗します（[ベンチマーク](../engine/benchmark/security)）。
 
 | プロジェクト | 判定 | 本物の検出 | 誤検知 | 既知の見逃し |

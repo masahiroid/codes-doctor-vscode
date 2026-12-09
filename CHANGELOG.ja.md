@@ -7,6 +7,11 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.8.0
+
+- **ルート定義**: BOLA判定のエンドポイントに、ルート定義から読み取ったHTTPメソッドとパスを付けます。Express形式のインライン登録に加え、NestJS（`@Controller` と `@Get`・`@Post` など）、Next.js の Route Handlers（`app/**/route.ts` の `export function GET` など。パスはファイルの場所から決定）、Laravel（`routes/*.php` の `Route::get` 等の `[Controller::class, 'method']`・`'Controller@method'`・クロージャ、`Route::resource`・`Route::apiResource`。`routes/api.php` には `/api` を付与）に対応しました。ルート定義のある処理は、IDを読んでいなくても一覧に出ます。
+- **所有者照合の判定**: NestJS の `@Param()` の引数と、名前がIDを表す `@Query()`・`@Body()` の引数、Next.js の Route Handler の第2引数（`{ params }`）、`searchParams.get('id')`、ルートのパスパラメータと同名の Laravel のアクションの引数を、リクエストで指定されたIDとして扱います。グループの接頭辞、NestJS のグローバル接頭辞、Laravel の暗黙のモデル結合は追跡しません。ベンチマーク（Juice Shop・DVWA）の結果は変わりません。
+
 ## 7.7.1
 
 - 依存関係: engine・CLI・拡張機能で DOMPurify を 3.5.1（GHSA-hrxw-jjj6-2g2j。HTMLレポートで使用）、minimatch を 11.0.12（GHSA-3924-r96c-gp9w。@typescript-eslint/typescript-estree 経由）に更新しました。
