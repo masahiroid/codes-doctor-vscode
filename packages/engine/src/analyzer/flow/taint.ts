@@ -249,6 +249,9 @@ export class FlowAnalysis<C extends string> {
     this.collector.currentFunction = scope.parent ? functionName(scope) : undefined;
     this.guards = collectGuards(this.spec, scope);
     const tainted = new Map<string, Taint>(seed);
+    for (const param of this.spec.parameterSources?.(scope) ?? []) {
+      if (!tainted.has(param.text)) tainted.set(param.text, { source: { ...this.step(param), expression: param.text }, steps: [] });
+    }
     walk(scope, (node) => {
       if (node !== scope && this.spec.functionTypes.has(node.type)) return false;
 

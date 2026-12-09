@@ -4,6 +4,8 @@ import type { FlowGrammar, FlowSpec } from './spec';
 import { FLOW_SPECS } from './languages';
 import { callArguments, calleeText, functionName } from './syntax';
 import { FlowAnalysis, byLine, functionScopes } from './taint';
+import { nextHandlerMethod, pathParameters, routesOf } from './routes';
+import type { RouteTable } from './routes';
 import type { DataFlow, FlowStep, SummaryResolver } from './taint';
 
 /**
@@ -31,6 +33,10 @@ export interface AccessOptions {
   ownerReferences?: RegExp[];
   /** Extra calls that check authorization (regular expressions matched against the callee). */
   authorizationCalls?: RegExp[];
+  /** Path of the file, for routes given by the file's location (Next.js Route Handlers). */
+  filePath?: string;
+  /** Laravel routes of the project (`Class@method` to routes), from the project index. */
+  routes?: RouteTable;
 }
 
 interface AccessLanguage {
@@ -49,7 +55,7 @@ const NEVER = /(?!)/;
 const RECEIVERS_THAT_ARE_NOT_STORES = '(?!(?:app|router|res|req|request|response|ctx|headers|params|query|body|map|cache|Object|Reflect|Array)\\.)';
 
 const JAVASCRIPT_ACCESS: AccessLanguage = {
-  sources: /\b(?:req|request|ctx)\.params\b|\b(?:req|request|ctx)\.(?:query|body|request\.body)\.(?:\w*(?:Id|ID|_id|Uuid|UUID|_uuid)|id|uuid)\b|\b(?:req|request|ctx)\.(?:query|body|request\.body)\[\s*['"`](?:\w*(?:Id|ID|_id|Uuid|UUID|_uuid)|id|uuid)['"`]\s*\]/,
+  sources: /\bsearchParams\.get\(\s*['"`](?:\w*(?:Id|ID|_id|Uuid|UUID|_uuid)|id|uuid)['"`]|\b(?:req|request|ctx)\.params\b|\b(?:req|request|ctx)\.(?:query|body|request\.body)\.(?:\w*(?:Id|ID|_id|Uuid|UUID|_uuid)|id|uuid)\b|\b(?:req|request|ctx)\.(?:query|body|request\.body)\[\s*['"`](?:\w*(?:Id|ID|_id|Uuid|UUID|_uuid)|id|uuid)['"`]\s*\]/,
   sinks: [
     /(?:^|\.)(?:findById|findByPk|findOne|findOneBy|findOneOrFail|findOneByOrFail|findUnique|findUniqueOrThrow|findFirst|findFirstOrThrow|findAll|findMany|find|findBy|getById|fetchById|findByIdAndUpdate|findByIdAndDelete|findByIdAndRemove|findOneAndUpdate|findOneAndDelete|findOneAndRemove|findOneAndReplace|updateOne|updateMany|deleteOne|deleteMany|destroy|upsert)$/,
     new RegExp(`^${RECEIVERS_THAT_ARE_NOT_STORES}[\\w$.]+\\.(?:update|delete|remove)$`),
@@ -83,12 +89,60 @@ export const accessSupported = (grammar: FlowGrammar) => grammar in ACCESS_LANGU
 
 const union = (base: RegExp, extra: RegExp[] = []) => (extra.length === 0 ? base : new RegExp([base, ...extra].map((pattern) => `(?:${pattern.source})`).join('|'), 'i'));
 
+const ID_NAME = /^(?:\w*(?:Id|ID|_id|Uuid|UUID|_uuid)|id|uuid)$/;
+
+/**
+ * Parameters that carry the client's choice of object because of how the handler is routed:
+ * NestJS `@Param()` (any) and `@Query('id')` / `@Body('orderId')` (identifier names only), every
+ * parameter after the request of a Next.js Route Handler (`{ params }`), and parameters of a Laravel
+ * action named like a path parameter of its route (`$id` for `/orders/{id}`).
+ */
+function routedParameters(grammar: FlowGrammar, options: AccessOptions): (scope: Node) => Node[] {
+  return (scope) => {
+    const list = scope.childForFieldName('parameters');
+    if (!list) return [];
+    const params = namedChildren(list).filter((child) => !/comment/.test(child.type));
+    if (grammar === 'php') {
+      const names = new Set(routesOf(grammar, scope, options.filePath, options.routes).flatMap(pathParameters).map((name) => `$${name}`));
+      return params.map((param) => param.childForFieldName('name')).filter((name): name is Node => name !== null && names.has(name.text));
+    }
+    const found: Node[] = [];
+    const patterns = (param: Node) => {
+      const pattern = param.childForFieldName('pattern') ?? param;
+      walk(pattern, (node) => {
+        if (/type_annotation|default/.test(node.type)) return false;
+        if (node.type === 'identifier' || node.type === 'shorthand_property_identifier_pattern') found.push(node);
+        return true;
+      });
+    };
+    if (nextHandlerMethod(scope, options.filePath)) {
+      params.slice(1).forEach(patterns);
+      return found;
+    }
+    if (scope.type !== 'method_definition') return [];
+    for (const param of params) {
+      const decorators = namedChildren(param).filter((child) => child.type === 'decorator');
+      const routed = decorators.some((decorator) => {
+        const call = namedChildren(decorator)[0];
+        if (call?.type !== 'call_expression') return false;
+        const name = call.childForFieldName('function')?.text ?? '';
+        const argument = namedChildren(call.childForFieldName('arguments') ?? call)[0];
+        const key = argument && /string/.test(argument.type) ? argument.text.replace(/^['"`]|['"`]$/g, '') : undefined;
+        return name === 'Param' || (/^(?:Query|Body)$/.test(name) && key !== undefined && ID_NAME.test(key));
+      });
+      const name = param.childForFieldName('pattern');
+      if (routed && name?.type === 'identifier') found.push(name);
+    }
+    return found;
+  };
+}
+
 /**
  * The taint spec for object access: the request values a client uses to choose an object (not
  * headers, cookies or server variables), lookups as sinks, and no sanitizers or validation guards,
  * because a converted or validated ID is still an ID.
  */
-export function accessSpec(grammar: FlowGrammar): FlowSpec<ObjectAccess> | undefined {
+export function accessSpec(grammar: FlowGrammar, options: AccessOptions = {}): FlowSpec<ObjectAccess> | undefined {
   const language = ACCESS_LANGUAGES[grammar];
   if (!language) return undefined;
   const base = FLOW_SPECS[grammar];
@@ -101,6 +155,7 @@ export function accessSpec(grammar: FlowGrammar): FlowSpec<ObjectAccess> | undef
     sinks: language.sinks.map((callee) => ({ category: OBJECT_ACCESS, callee })),
     sinkAssignments: [],
     sinkStatements: [],
+    parameterSources: routedParameters(grammar, options),
   };
 }
 
@@ -218,25 +273,13 @@ function outermostChain(node: Node, callTypes: ReadonlySet<string>): Node {
   return current;
 }
 
-/** `GET /orders/:id` for a handler passed inline to `app.get('/orders/:id', ...)`. */
-function routeOf(scope: Node): string | undefined {
-  const args = scope.parent;
-  const call = args?.parent;
-  if (!args || !call || args.type !== 'arguments' || call.type !== 'call_expression') return undefined;
-  const callee = call.childForFieldName('function')?.text ?? '';
-  const method = /^(?:app|router|\w+Router|server)\.(get|post|put|patch|delete|all)$/i.exec(callee)?.[1];
-  const path = namedChildren(args)[0];
-  if (!method || !path || !/string/.test(path.type)) return undefined;
-  return `${method.toUpperCase()} ${path.text.replace(/^['"`]|['"`]$/g, '')}`;
-}
-
 /**
  * Classify the request-reading functions of one parsed file. `flows` are the object-access flows the
  * taint analysis found in it (with calls into other files already followed).
  */
 export function accessEndpoints(grammar: FlowGrammar, root: Node, content: string, flows: readonly DataFlow<ObjectAccess>[], options: AccessOptions = {}): AccessEndpoint[] {
   const language = ACCESS_LANGUAGES[grammar];
-  const spec = accessSpec(grammar);
+  const spec = accessSpec(grammar, options);
   if (!language || !spec) return [];
   const owner = union(language.owner, options.ownerReferences);
   const authorization = union(language.authorization, options.authorizationCalls);
@@ -253,6 +296,7 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
       .sort((a, b) => (a.endIndex - a.startIndex) - (b.endIndex - b.startIndex))[0];
   };
   const readsRequest = (scope: Node) => {
+    if ((spec.parameterSources?.(scope) ?? []).length > 0) return true;
     let found = false;
     walk(scope, (node) => {
       if (found) return false;
@@ -327,7 +371,9 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
   const endpoints: AccessEndpoint[] = [];
   for (const scope of scopes) {
     const mine = flows.filter((flow) => owning(flow) === scope);
-    if (mine.length === 0 && (scope === root || !readsRequest(scope))) continue;
+    const routes = scope === root ? [] : routesOf(grammar, scope, options.filePath, options.routes);
+    // A routed handler is an endpoint even when it reads no request input.
+    if (mine.length === 0 && (scope === root || (!readsRequest(scope) && routes.length === 0))) continue;
     const unscoped = mine.filter((flow) => !scopedToOwner(flow));
     const evidence = unscoped.length > 0 ? ownershipEvidence(spec, scope, lines, owner, authorization) : undefined;
     const unfiltered = unscoped.filter((flow) => !filteredByOwnerField(flow));
@@ -339,8 +385,7 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
     const endpoint: AccessEndpoint = { line: scope.startPosition.row + 1, status, findings: status === 'owner_check_missing' ? unfiltered : [] };
     const name = scope === root ? undefined : functionName(scope);
     if (name) endpoint.function = name;
-    const route = scope === root ? undefined : routeOf(scope);
-    if (route) endpoint.route = route;
+    if (routes.length > 0) endpoint.route = routes.join(', ');
     if (status === 'owner_checked') endpoint.evidence = evidence ?? { line: mine[0].sink.line, code: mine[0].sink.code, ...(mine[0].sink.file ? { file: mine[0].sink.file } : {}) };
     endpoints.push(endpoint);
   }
@@ -352,7 +397,7 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
  * lookups in other files called from a handler are followed.
  */
 export async function analyzeAccess(grammar: FlowGrammar, content: string, options: AccessOptions = {}, resolve?: SummaryResolver): Promise<AccessEndpoint[]> {
-  const spec = accessSpec(grammar);
+  const spec = accessSpec(grammar, options);
   if (!spec) return [];
   return withSyntaxTree(grammar, content, (tree) => {
     const analysis = new FlowAnalysis(spec, content, resolve);
