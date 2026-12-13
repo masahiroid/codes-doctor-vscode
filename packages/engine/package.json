@@ -25,19 +25,19 @@
     "benchmark:security": "npm run build && node scripts/benchmark-security.mjs"
   },
   "dependencies": {
-    "@typescript-eslint/typescript-estree": "^8.74.0",
+    "@typescript-eslint/typescript-estree": "^8.75.0",
     "@vscode/tree-sitter-wasm": "^0.3.1",
     "php-parser": "^3.7.0",
     "typescript": "^6.0.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "chart.js": "^4.6.1",
+    "@types/node": "^26.6.12",
+    "chart.js": "^4.6.3",
     "d3": "^7.9.2",
     "dompurify": "^3.5.1",
     "esbuild": "^0.28.2",
-    "marked": "^18.2.1",
-    "mermaid": "^12.3.0"
+    "marked": "^18.4.1",
+    "mermaid": "^12.4.1"
   },
   "overrides": {
     "mermaid": {
