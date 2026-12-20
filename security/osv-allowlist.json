@@ -1,8 +1,1 @@
-[
-  {
-    "id": "GHSA-fc5q-39xc-vjpf",
-    "package": "picomatch@4.0.7",
-    "reason": "Transitive dependency of @typescript-eslint/typescript-estree through tinyglobby; no fixed picomatch release exists (4.0.7 is the last affected). typescript-estree (re-checked at 8.74.0) calls tinyglobby only in resolveProjectList, for the `project` parser option; the engine, CLI and extension call parse() only and never pass `project`, so no glob pattern, user-supplied or otherwise, reaches picomatch. Remove when a fixed picomatch is released.",
-    "expires": "2026-12-14"
-  }
-]
+[]

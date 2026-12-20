@@ -41,7 +41,7 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - **入口ごとの対策表**: エンドポイントごとに、認証・所有者照合・SQL・SSRF・コマンド実行を「確認済み/要確認/対象外」で一覧します。パネルとレポートの両方に出します。
 - 配信ルールで、否定条件（`sanitizers_required` 相当）を書けるようにします。
 
-7.2.0の結果: ファイルをまたぐ追跡（相対 import / require と、名前が一つに決まる関数・メソッド）と、BOLA判定（所有者照合あり / 所有者項目で絞り込み・要確認 / 所有者照合なし）を実装し、配信ルールの `detect: { type: object_access }` で使えるようにしました。BOLAの精度は DVWA で本物18・誤検知0、Juice Shop で本物10・誤検知15（公開データ8、ミドルウェアが設定する所有者5ほか）です。NestJS・Next.js・Laravel のルート定義の解析は7.8.0で対応しました。
+7.2.0の結果: ファイルをまたぐ追跡（相対 import / require と、名前が一つに決まる関数・メソッド）と、BOLA判定（所有者照合あり / 所有者項目で絞り込み・要確認 / 所有者照合なし）を実装し、配信ルールの `detect: { type: object_access }` で使えるようにしました。BOLAの精度は DVWA で本物18・誤検知0、Juice Shop で本物10・誤検知15（公開データ8、ミドルウェアが設定する所有者5ほか）です。NestJS・Next.js・Laravel のルート定義の解析は7.8.0、グループの接頭辞と暗黙のモデル結合は7.9.0で対応しました。
 
 ## 7.3 — 構文パターン一致と対応言語の拡大（7.3.0で対応完了）
 
@@ -123,7 +123,19 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - エンドポイントに、ルート定義から読み取ったHTTPメソッドとパスを付けます。対象は、Express形式のインライン登録、NestJS の `@Controller` と `@Get` 等のデコレーター、Next.js の Route Handlers（`app/**/route.ts`、パスはファイルの場所から決定）、Laravel の `routes/*.php`（`Route::get` 等、`Route::resource`・`Route::apiResource`、`routes/api.php` の `/api`）です。ルート定義のある処理は、IDを読んでいなくても一覧に出ます。
 - ルートで決まる引数を入力元として扱います。NestJS の `@Param()` と、名前がIDを表す `@Query()`・`@Body()`、Next.js の Route Handler の第2引数（`{ params }`）、ルートのパスパラメータと同名の Laravel のアクションの引数です。
 - Juice Shop（Express）と DVWA（素のPHP）の測定結果は変わりません（どちらもこれらのフレームワークを使っていないため）。NestJS・Next.js・Laravel の実プロジェクトでの精度は未測定です。
-- 未対応: `Route::prefix(...)->group(...)` の接頭辞、NestJS のグローバル接頭辞、変数経由のルート登録、Laravel の暗黙のモデル結合（`show(Order $order)`）。
+- 未対応: `Route::prefix(...)->group(...)` の接頭辞、NestJS のグローバル接頭辞、変数経由のルート登録、Laravel の暗黙のモデル結合（`show(Order $order)`）。（変数経由の登録以外は7.9.0で対応）
+
+## 7.9 — ルートの接頭辞と暗黙のモデル結合（7.9.0で対応）
+
+7.8で未対応だった項目です。
+
+7.9.0の結果:
+
+- Laravel の `Route::prefix(...)->group(...)` と `Route::group(['prefix' => ...], ...)` の中のルートに、グループの接頭辞を付けます（入れ子を含む）。文字列リテラルでない接頭辞は `*` と表示し、推測しません。
+- NestJS の `app.setGlobalPrefix('api')` を、プロジェクトで1つだけ、`exclude` の指定なしの文字列リテラルで書かれているときに付けます。それ以外（複数・変数・除外指定あり）は付けません。
+- Laravel の暗黙のモデル結合（`/orders/{order}` の `show(Order $order)`、`{order:slug}` を含む）を、引数の行でのオブジェクトの取得として判定します。これまで「オブジェクトの取得なし」になっていた処理が、所有者照合の有無で判定されます。
+- Juice Shop（Express）と DVWA（素のPHP）の測定結果は変わりません。Laravel・NestJS の実プロジェクトでの精度は未測定です。
+- 未対応: 変数経由のルート登録、`Route::controller(...)->group(...)`、`scopeBindings()` による親子の絞り込み、ルートのミドルウェア（`->can(...)`）による認可。
 
 ## 8.x — 脆弱性情報との連携（検討）
 

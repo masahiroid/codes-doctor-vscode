@@ -7,6 +7,12 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.9.0
+
+- **Route prefixes**: Laravel routes inside `Route::prefix('admin')->group(...)` and `Route::group(['prefix' => 'admin'], ...)` get the group's prefix (nested groups included; a prefix that is not a string literal is shown as `*`). NestJS controllers get the global prefix from `app.setGlobalPrefix('api')` when the project sets exactly one, as a string literal without `exclude` options.
+- **Laravel implicit model binding**: an action parameter with a class type named like a path parameter of its route (`show(Order $order)` for `/orders/{order}`, also `{order:slug}`) counts as a lookup of the object the client named, at the parameter's line. Without an ownership check in the action (`$this->authorize(...)`, a comparison with the signed-in user) the endpoint is reported as missing one. Benchmark results (Juice Shop, DVWA) are unchanged.
+- Dependencies: semver 7.8.6 in the engine, CLI and extension (GHSA-rfgr-cjwv-66j6, ReDoS in range parsing; through @typescript-eslint/typescript-estree). The allowlist entry for picomatch (GHSA-fc5q-39xc-vjpf) is removed: OSV withdrew the advisory on 2026-11-18, and the allowlist is now empty.
+
 ## 7.8.1
 
 - Dependencies: the packaging tool @vscode/vsce now uses minimatch 11.0.12 through an npm override (its latest stable release, 4.1.1, still asks for ^10.2.6). vsce only calls minimatch(path, pattern, { dot: true }), which is unchanged in 11.x, and the packaged file list is identical. This resolves GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, and their allowlist entries are removed.

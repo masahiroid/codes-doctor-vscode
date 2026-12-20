@@ -490,6 +490,70 @@ class InvoiceController {
   }
 });
 
+test('route prefixes: Laravel route groups, NestJS global prefix and implicit model binding', async () => {
+  const { buildFlowIndex, accessSpecsFor, analyzeAccessWithIndex } = require('../dist/analyzer/flow/project');
+  const { pathParameters } = require('../dist/analyzer/flow/routes');
+  const summary = (endpoints) => endpoints.map((e) => `${e.function ?? '-'}|${e.route ?? '-'}|${e.status}`);
+  assert.deepEqual(pathParameters('/users/{user}/posts/{post:slug}'), ['user', 'post']);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cd-prefix-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'routes'));
+    fs.writeFileSync(path.join(dir, 'routes', 'web.php'), `<?php
+Route::prefix('admin')->middleware('auth')->group(function () {
+  Route::group(['prefix' => 'v1'], function () {
+    Route::get('/orders/{order}', [OrderController::class, 'show']);
+    Route::get('/closure/{id}', fn ($id) => Order::find($id));
+  });
+  Route::put('/orders/{order}', [OrderController::class, 'update']);
+});
+Route::prefix($tenant)->group(fn () => Route::get('/invoices/{invoice}', [InvoiceController::class, 'show']));
+Route::get('/posts/{post:slug}', [PostController::class, 'show']);
+`);
+    fs.writeFileSync(path.join(dir, 'Controllers.php'), `<?php
+class OrderController {
+  public function show(Order $order) { return $order; }
+  public function update(Request $request, ?Order $order) { $this->authorize('update', $order); return $order; }
+}
+class InvoiceController {
+  public function show(int $invoice) { return $invoice; }
+}
+class PostController {
+  public function show(Post $post) { return $post; }
+}
+`);
+    fs.writeFileSync(path.join(dir, 'main.ts'), `const app = await NestFactory.create(AppModule);
+app.setGlobalPrefix('api/v2');
+`);
+    fs.writeFileSync(path.join(dir, 'orders.controller.ts'), `@Controller('orders')
+export class OrdersController {
+  @Get(':id')
+  findOne(@Param('id') id: string) { return this.repo.findOneBy({ id }); }
+}`);
+    const files = [['routes/web.php', 'php'], ['Controllers.php', 'php'], ['main.ts', 'typescript'], ['orders.controller.ts', 'typescript']]
+      .map(([name, grammar]) => ({ path: path.join(dir, name), grammar }));
+    const index = await buildFlowIndex(files, accessSpecsFor, async (file) => fs.readFileSync(file, 'utf8'));
+    const [routesFile, controllers, , nest] = await Promise.all(files.map((file) => analyzeAccessWithIndex(index, file, fs.readFileSync(file.path, 'utf8'))));
+    assert.deepEqual(summary(routesFile), ['-|GET /admin/v1/closure/{id}|owner_check_missing']);
+    assert.deepEqual(summary(controllers), [
+      'show|GET /admin/v1/orders/{order}|owner_check_missing',
+      'update|PUT /admin/orders/{order}|owner_checked',
+      // A scalar parameter is not a bound model; a prefix from a variable is written as `*`.
+      'show|GET /*/invoices/{invoice}|no_object_access',
+      'show|GET /posts/{post:slug}|owner_check_missing',
+    ]);
+    assert.equal(controllers[0].findings[0].sink.line, 3);
+    assert.deepEqual(summary(nest), ['findOne|GET /api/v2/orders/:id|owner_check_missing']);
+
+    // Two different global prefixes, or one with exclusions, are not applied.
+    fs.writeFileSync(path.join(dir, 'main.ts'), `app.setGlobalPrefix('api', { exclude: ['health'] });`);
+    const excluded = await buildFlowIndex(files, accessSpecsFor, async (file) => fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(summary(await analyzeAccessWithIndex(excluded, files[3], fs.readFileSync(files[3].path, 'utf8'))), ['findOne|GET /orders/:id|owner_check_missing']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('object access rules compile from rule packs and report endpoints', async () => {
   const { analyzeAccessRules, analyzeTaintRules } = require('../dist/analyzer/flow/ruleTaint');
   const rule = compileTaintRule('BOLA', { type: 'object_access', languages: ['typescript'], owner_references: ['\\bsecurity\\.authenticatedUsers\\.from\\(req\\)'] });

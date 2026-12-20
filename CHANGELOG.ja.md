@@ -7,6 +7,12 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.9.0
+
+- **ルートの接頭辞**: Laravel の `Route::prefix('admin')->group(...)` と `Route::group(['prefix' => 'admin'], ...)` の中のルートに、グループの接頭辞を付けます（入れ子のグループを含む。文字列リテラルでない接頭辞は `*` と表示）。NestJS のコントローラーには、プロジェクトで `app.setGlobalPrefix('api')` が1つだけ、`exclude` の指定なしの文字列リテラルで書かれているとき、その接頭辞を付けます。
+- **Laravel の暗黙のモデル結合**: クラス型で、ルートのパスパラメータと同名のアクションの引数（`/orders/{order}` の `show(Order $order)`。`{order:slug}` も対象）を、クライアントが指定したオブジェクトの取得として扱います（位置は引数の行）。アクション内に所有者照合（`$this->authorize(...)`、ログイン中のユーザーとの比較）がなければ「所有者照合なし」と判定します。ベンチマーク（Juice Shop・DVWA）の結果は変わりません。
+- 依存関係: engine・CLI・拡張機能で semver を 7.8.6 に更新しました（GHSA-rfgr-cjwv-66j6。範囲指定の解析のReDoS。@typescript-eslint/typescript-estree 経由）。picomatch（GHSA-fc5q-39xc-vjpf）の許可リストの項目を削除しました。OSV がこの勧告を2026-11-18に取り下げたためで、許可リストは空になりました。
+
 ## 7.8.1
 
 - 依存関係: パッケージ作成ツール `@vscode/vsce` が使う minimatch を、npm の overrides で 11.0.12 にしました（vsce の最新の安定版 4.1.1 は ^10.2.6 を要求したまま）。vsce が呼ぶのは `minimatch(path, pattern, { dot: true })` だけで、11.x でも変わらず、パッケージに含まれるファイルの一覧も同一です。GHSA-g3hv-75wg-m249 と GHSA-c859-jr93-m5j4 を解消し、許可リストの例外を削除しました。
