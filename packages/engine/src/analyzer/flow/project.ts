@@ -5,7 +5,7 @@ import type { FlowGrammar, FlowSpec } from './spec';
 import { FlowAnalysis, byLine, functionScopes } from './taint';
 import { accessSpec, analyzeAccess } from './access';
 import type { AccessEndpoint, AccessOptions } from './access';
-import { isLaravelRoutesFile, laravelRouteTable } from './routes';
+import { isLaravelRoutesFile, laravelRouteTable, nestGlobalPrefix, nestGlobalPrefixes } from './routes';
 import type { RouteTable } from './routes';
 import type { DataFlow, FlowStep, FunctionSummary, SummaryResolver, Taint } from './taint';
 
@@ -44,6 +44,8 @@ export interface FlowIndex {
   readonly summaries: Map<string, { byFile: Map<string, Map<string, FunctionSummary>>; byName: Map<string, Array<{ file: string; summary: FunctionSummary }>> }>;
   /** Laravel routes defined in `routes/*.php`, per `Class@method`. */
   readonly routes: RouteTable;
+  /** NestJS global prefixes set by `app.setGlobalPrefix(...)` anywhere in the project. */
+  readonly nestPrefixes: Set<string>;
 }
 
 const MODULE_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
@@ -150,7 +152,7 @@ function resolverFor(index: FlowIndex, key: string, file: string): SummaryResolv
   };
 }
 
-const emptyIndex = (): FlowIndex => ({ bindings: new Map(), summaries: new Map(), routes: new Map() });
+const emptyIndex = (): FlowIndex => ({ bindings: new Map(), summaries: new Map(), routes: new Map(), nestPrefixes: new Set() });
 
 /**
  * Summarize every function of the project. Two rounds connect a call to a function in another
@@ -160,7 +162,7 @@ export async function buildFlowIndex(files: readonly ProjectFile[], specsFor: Sp
   const known = new Set(files.map((file) => path.resolve(file.path)));
   let index = emptyIndex();
   for (let round = 0; round < rounds; round++) {
-    const next: FlowIndex = { bindings: index.bindings, summaries: new Map(), routes: index.routes };
+    const next: FlowIndex = { bindings: index.bindings, summaries: new Map(), routes: index.routes, nestPrefixes: index.nestPrefixes };
     for (const file of files) {
       const absolute = path.resolve(file.path);
       const specs = specsFor(file.grammar);
@@ -174,6 +176,7 @@ export async function buildFlowIndex(files: readonly ProjectFile[], specsFor: Sp
       await withSyntaxTree(file.grammar, content, (tree) => {
         if (round === 0 && JAVASCRIPT_GRAMMARS.has(file.grammar)) next.bindings.set(absolute, collectBindings(tree.rootNode, absolute, known));
         if (round === 0 && file.grammar === 'php' && isLaravelRoutesFile(file.path)) laravelRouteTable(tree.rootNode, file.path, next.routes);
+        if (round === 0 && JAVASCRIPT_GRAMMARS.has(file.grammar)) nestGlobalPrefixes(tree.rootNode, next.nestPrefixes);
         for (const { key, spec } of specs) {
           const analysis = new FlowAnalysis(spec, content, resolverFor(index, key, absolute));
           analysis.summarize(functionScopes(spec, tree.rootNode));
@@ -222,7 +225,7 @@ export const ACCESS_KEY = 'object-access';
 
 /** Access endpoints of one file, following lookups in other files through the index. */
 export async function analyzeAccessWithIndex(index: FlowIndex, file: ProjectFile, content: string, options: AccessOptions = {}, key = ACCESS_KEY): Promise<AccessEndpoint[]> {
-  return analyzeAccess(file.grammar, content, { filePath: file.path, routes: index.routes, ...options }, resolverFor(index, key, path.resolve(file.path)));
+  return analyzeAccess(file.grammar, content, { filePath: file.path, routes: index.routes, nestGlobalPrefix: nestGlobalPrefix(index.nestPrefixes), ...options }, resolverFor(index, key, path.resolve(file.path)));
 }
 
 module.exports = { buildFlowIndex, analyzeFileWithIndex, accessSpecsFor, ACCESS_KEY, analyzeAccessWithIndex };

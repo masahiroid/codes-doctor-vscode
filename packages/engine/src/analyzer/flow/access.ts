@@ -37,6 +37,8 @@ export interface AccessOptions {
   filePath?: string;
   /** Laravel routes of the project (`Class@method` to routes), from the project index. */
   routes?: RouteTable;
+  /** NestJS global prefix (`app.setGlobalPrefix('api')`), from the project index. */
+  nestGlobalPrefix?: string;
 }
 
 interface AccessLanguage {
@@ -103,7 +105,7 @@ function routedParameters(grammar: FlowGrammar, options: AccessOptions): (scope:
     if (!list) return [];
     const params = namedChildren(list).filter((child) => !/comment/.test(child.type));
     if (grammar === 'php') {
-      const names = new Set(routesOf(grammar, scope, options.filePath, options.routes).flatMap(pathParameters).map((name) => `$${name}`));
+      const names = new Set(routesOf(grammar, scope, options.filePath, options.routes, options.nestGlobalPrefix).flatMap(pathParameters).map((name) => `$${name}`));
       return params.map((param) => param.childForFieldName('name')).filter((name): name is Node => name !== null && names.has(name.text));
     }
     const found: Node[] = [];
@@ -274,6 +276,25 @@ function outermostChain(node: Node, callTypes: ReadonlySet<string>): Node {
 }
 
 /**
+ * Laravel's implicit model binding: in `show(Order $order)` routed at `/orders/{order}`, Laravel loads
+ * the order whose key the client sent before the action runs. Each such parameter (a class type,
+ * named like a path parameter) is an object lookup at the parameter itself.
+ */
+function boundModels(scope: Node, routes: readonly string[], lines: string[], name: string | undefined): DataFlow<ObjectAccess>[] {
+  const names = new Set(routes.flatMap(pathParameters).map((parameter) => `$${parameter}`));
+  const list = scope.childForFieldName('parameters');
+  if (names.size === 0 || !list) return [];
+  return namedChildren(list).flatMap((param) => {
+    let type = param.childForFieldName('type');
+    if (type?.type === 'optional_type') type = namedChildren(type)[0] ?? null;
+    const variable = param.childForFieldName('name');
+    if (type?.type !== 'named_type' || !variable || !names.has(variable.text)) return [];
+    const step = line(param, lines);
+    return [{ category: OBJECT_ACCESS, source: step, steps: [], sink: step, ...(name ? { function: name } : {}) }];
+  });
+}
+
+/**
  * Classify the request-reading functions of one parsed file. `flows` are the object-access flows the
  * taint analysis found in it (with calls into other files already followed).
  */
@@ -370,8 +391,12 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
 
   const endpoints: AccessEndpoint[] = [];
   for (const scope of scopes) {
-    const mine = flows.filter((flow) => owning(flow) === scope);
-    const routes = scope === root ? [] : routesOf(grammar, scope, options.filePath, options.routes);
+    const routes = scope === root ? [] : routesOf(grammar, scope, options.filePath, options.routes, options.nestGlobalPrefix);
+    const name = scope === root ? undefined : functionName(scope);
+    const mine = [
+      ...flows.filter((flow) => owning(flow) === scope),
+      ...(grammar === 'php' ? boundModels(scope, routes, lines, name) : []),
+    ].sort(byLine);
     // A routed handler is an endpoint even when it reads no request input.
     if (mine.length === 0 && (scope === root || (!readsRequest(scope) && routes.length === 0))) continue;
     const unscoped = mine.filter((flow) => !scopedToOwner(flow));
@@ -383,7 +408,6 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
         ? 'owner_checked'
         : unfiltered.length > 0 ? 'owner_check_missing' : 'owner_field_unverified';
     const endpoint: AccessEndpoint = { line: scope.startPosition.row + 1, status, findings: status === 'owner_check_missing' ? unfiltered : [] };
-    const name = scope === root ? undefined : functionName(scope);
     if (name) endpoint.function = name;
     if (routes.length > 0) endpoint.route = routes.join(', ');
     if (status === 'owner_checked') endpoint.evidence = evidence ?? { line: mine[0].sink.line, code: mine[0].sink.code, ...(mine[0].sink.file ? { file: mine[0].sink.file } : {}) };

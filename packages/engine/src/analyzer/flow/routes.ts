@@ -11,10 +11,13 @@ import { functionName } from './syntax';
  * - Next.js Route Handlers: `export async function GET` in `app/orders/[id]/route.ts`;
  * - Laravel: `Route::get('/orders/{id}', [OrderController::class, 'show'])`, `'OrderController@show'`,
  *   `Route::resource` / `Route::apiResource`, and closures passed to `Route::get`, in `routes/*.php`.
- *   Routes in `routes/api.php` get Laravel's default `/api` prefix.
+ *   Routes in `routes/api.php` get Laravel's default `/api` prefix, and routes inside
+ *   `Route::prefix('admin')->group(...)` or `Route::group(['prefix' => 'admin'], ...)` get the group's prefix.
+ * - NestJS's global prefix: `app.setGlobalPrefix('api')`, when the project sets exactly one, with a
+ *   string literal and no exclusions.
  *
- * Prefixes set by `Route::prefix(...)->group(...)`, NestJS global prefixes and routes registered by
- * name in a variable are not followed; those handlers keep their function name only.
+ * A prefix that is not a string literal is written as `*`. Routes registered by name in a variable are
+ * not followed; those handlers keep their function name only.
  */
 
 const HTTP_METHODS = /^(?:get|post|put|patch|delete|all|any|options|head)$/i;
@@ -66,7 +69,7 @@ function decoratorCall(decorator: Node): { name: string; argument?: string; hasA
   return { name: callee.split('.').at(-1) ?? callee, argument: literal(args[0]), hasArguments: args.length > 0 };
 }
 
-function nestRoute(scope: Node): string | undefined {
+function nestRoute(scope: Node, globalPrefix = ''): string | undefined {
   if (scope.type !== 'method_definition') return undefined;
   const method = memberDecorators(scope).map(decoratorCall).find((call) => call && NEST_DECORATORS.test(call.name));
   if (!method || (method.hasArguments && method.argument === undefined)) return undefined;
@@ -76,7 +79,7 @@ function nestRoute(scope: Node): string | undefined {
   const candidates = [...namedChildren(classNode), ...(classNode.parent?.type === 'export_statement' ? namedChildren(classNode.parent) : [])];
   const controller = candidates.filter((node) => node.type === 'decorator').map(decoratorCall).find((call) => call?.name === 'Controller');
   if (!controller || (controller.hasArguments && controller.argument === undefined)) return undefined;
-  return `${method.name.toUpperCase()} ${join(controller.argument ?? '', method.argument ?? '')}`;
+  return `${method.name.toUpperCase()} ${join(globalPrefix, controller.argument ?? '', method.argument ?? '')}`;
 }
 
 /** Whether a function is exported at the top level of the module (`export function GET`, `export const GET = ...`). */
@@ -110,7 +113,7 @@ function inlineRoute(scope: Node, grammar: FlowGrammar, filePath?: string): stri
     const method = call.childForFieldName('name')?.text ?? '';
     const path = literal(namedChildren(args)[0]);
     if (!/^Route\b/.test(receiver) || !HTTP_METHODS.test(method) || path === undefined) return undefined;
-    return `${method.toUpperCase()} ${join(laravelPrefix(filePath), path)}`;
+    return `${method.toUpperCase()} ${join(laravelPrefix(filePath), groupPrefix(call), path)}`;
   }
   if (call.type !== 'call_expression') return undefined;
   const callee = call.childForFieldName('function')?.text ?? '';
@@ -137,17 +140,17 @@ export function laravelRoutes(scope: Node, routes: RouteTable | undefined): stri
 }
 
 /** The routes a handler is reachable at; empty when no route definition names it. */
-export function routesOf(grammar: FlowGrammar, scope: Node, filePath?: string, routes?: RouteTable): string[] {
+export function routesOf(grammar: FlowGrammar, scope: Node, filePath?: string, routes?: RouteTable, nestGlobalPrefix?: string): string[] {
   const inline = inlineRoute(scope, grammar, filePath);
   if (inline) return [inline];
   if (grammar === 'php') return laravelRoutes(scope, routes);
-  const route = nestRoute(scope) ?? nextRoute(scope, filePath);
+  const route = nestRoute(scope, nestGlobalPrefix) ?? nextRoute(scope, filePath);
   return route ? [route] : [];
 }
 
-/** Path parameter names of a route: `id` in `/orders/{id}`, `/orders/{id?}`, `/orders/:id` or `/orders/[id]`. */
+/** Path parameter names of a route: `id` in `/orders/{id}`, `/orders/{id?}`, `/orders/{id:slug}`, `/orders/:id` or `/orders/[id]`. */
 export const pathParameters = (route: string): string[] =>
-  [...route.matchAll(/\{(\w+)\??\}|:(\w+)|\[(?:\.\.\.)?(\w+)\]/g)].map((match) => match[1] ?? match[2] ?? match[3]);
+  [...route.matchAll(/\{(\w+)(?::\w+)?\??\}|:(\w+)|\[(?:\.\.\.)?(\w+)\]/g)].map((match) => match[1] ?? match[2] ?? match[3]);
 
 const RESOURCE_ACTIONS: ReadonlyArray<[string, string, string, boolean]> = [
   // action, method, suffix, part of apiResource
@@ -166,9 +169,79 @@ const resourceParameter = (name: string) => (name.split(/[./]/).at(-1) ?? name).
 /** Laravel's default prefix: `/api` for `routes/api.php`. */
 const laravelPrefix = (filePath?: string) => (filePath && /(?:^|[\\/])routes[\\/]api\.php$/.test(filePath) ? '/api' : '');
 
+const PHP_CALLS = /^(?:scoped_call_expression|member_call_expression)$/;
+const PHP_CLOSURES = /^(?:anonymous_function|anonymous_function_creation_expression|arrow_function)$/;
+const UNKNOWN_SEGMENT = '*';
+const phpArguments = (call: Node) => namedChildren(call.childForFieldName('arguments') ?? call).filter((child) => child.type === 'argument');
+const phpReceiver = (call: Node) => call.childForFieldName('scope') ?? call.childForFieldName('object');
+
+/** The prefix set along a `Route::prefix('admin')->middleware('auth')->group(...)` chain, `*` when not literal. */
+function chainPrefix(call: Node): string {
+  let prefix = '';
+  for (let node: Node | null = call; node && PHP_CALLS.test(node.type); node = phpReceiver(node)) {
+    if (node.childForFieldName('name')?.text !== 'prefix') continue;
+    prefix = join(literal(phpArguments(node)[0]) ?? UNKNOWN_SEGMENT, prefix);
+  }
+  return prefix;
+}
+
+/** The `'prefix' => 'admin'` entry of a `Route::group([...], ...)` attribute array. */
+function attributePrefix(argument: Node | undefined): string {
+  const array = argument ? namedChildren(argument)[0] : undefined;
+  if (array?.type !== 'array_creation_expression') return '';
+  for (const element of namedChildren(array)) {
+    const [key, value] = namedChildren(element);
+    if (value && literal(key) === 'prefix') return literal(value) ?? UNKNOWN_SEGMENT;
+  }
+  return '';
+}
+
+/** The innermost receiver of a call chain: `Route` in `Route::prefix('a')->group(...)`. */
+function chainRoot(call: Node): Node {
+  let node = call;
+  for (let receiver = phpReceiver(node); receiver; receiver = phpReceiver(node)) node = receiver;
+  return node;
+}
+
+/** The prefixes of the `Route` groups a node is written in, outermost first. */
+function groupPrefix(node: Node): string {
+  const prefixes: string[] = [];
+  for (let current = node.parent; current; current = current.parent) {
+    if (!PHP_CLOSURES.test(current.type)) continue;
+    const args = current.parent?.type === 'argument' ? current.parent.parent : null;
+    const call = args?.type === 'arguments' ? args.parent : null;
+    if (!call || !PHP_CALLS.test(call.type) || call.childForFieldName('name')?.text !== 'group') continue;
+    if (!/^Route$/.test(chainRoot(call).text)) continue;
+    prefixes.unshift(join(chainPrefix(phpReceiver(call) ?? call), attributePrefix(phpArguments(call).length > 1 ? phpArguments(call)[0] : undefined)));
+  }
+  return join(...prefixes);
+}
+
+/**
+ * The global prefixes a file sets with `app.setGlobalPrefix('api')`. A call that is not a single
+ * string literal (a variable, or `exclude` options that keep some routes unprefixed) adds `*`.
+ */
+export function nestGlobalPrefixes(root: Node, found: Set<string> = new Set()): Set<string> {
+  walk(root, (node) => {
+    if (node.type !== 'call_expression' || !/(?:^|\.)setGlobalPrefix$/.test(node.childForFieldName('function')?.text ?? '')) return true;
+    const args = namedChildren(node.childForFieldName('arguments') ?? node).filter((child) => !/comment/.test(child.type));
+    const value = args.length === 1 ? literal(args[0]) : undefined;
+    found.add(value === undefined ? UNKNOWN_SEGMENT : join(value));
+    return true;
+  });
+  return found;
+}
+
+/** The global prefix to apply: only when the project sets exactly one, as a plain literal. */
+export function nestGlobalPrefix(found: ReadonlySet<string>): string | undefined {
+  if (found.size !== 1) return undefined;
+  const [value] = found;
+  return value === UNKNOWN_SEGMENT ? undefined : value;
+}
+
 /** Laravel routes defined in one routes file, keyed by `Class@method`. */
 export function laravelRouteTable(root: Node, filePath: string, table: RouteTable = new Map()): RouteTable {
-  const prefix = laravelPrefix(filePath);
+  const filePrefix = laravelPrefix(filePath);
   const add = (handler: string, route: string) => table.set(handler, [...new Set([...(table.get(handler) ?? []), route])]);
   walk(root, (node) => {
     if (node.type !== 'scoped_call_expression' && node.type !== 'member_call_expression') return true;
@@ -176,9 +249,10 @@ export function laravelRouteTable(root: Node, filePath: string, table: RouteTabl
     const method = node.childForFieldName('name')?.text ?? '';
     const receiver = node.childForFieldName('scope') ?? node.childForFieldName('object');
     if (!receiver || !/^Route\b/.test(receiver.text)) return true;
-    const args = namedChildren(node.childForFieldName('arguments') ?? node).filter((child) => child.type === 'argument');
+    const args = phpArguments(node);
     const path = literal(args[0]);
     if (path === undefined) return true;
+    const prefix = join(filePrefix, groupPrefix(node));
     if (/^(?:resource|apiResource)$/.test(method)) {
       const controller = namedChildren(args[1] ?? node).find((child) => child.type === 'class_constant_access_expression');
       if (!controller) return true;
