@@ -4,8 +4,8 @@ import type { FlowGrammar, FlowSpec } from './spec';
 import { FLOW_SPECS } from './languages';
 import { callArguments, calleeText, functionName } from './syntax';
 import { FlowAnalysis, byLine, functionScopes } from './taint';
-import { nextHandlerMethod, pathParameters, routesOf } from './routes';
-import type { RouteTable } from './routes';
+import { authorizationKey, inlineRouteAuthorization, laravelHandler, namedHandlerRoutes, nextHandlerMethod, pathParameters, routesOf } from './routes';
+import type { RouteAuthorizations, RouteTable } from './routes';
 import type { DataFlow, FlowStep, SummaryResolver } from './taint';
 
 /**
@@ -16,7 +16,9 @@ import type { DataFlow, FlowStep, SummaryResolver } from './taint';
  * 1. the lookup itself is scoped to the signed-in user (`where: { id, userId: req.user.id }`);
  * 2. an `if` compares a value with the signed-in user (not with a literal) and either guards the
  *    lookup or leaves the handler when it fails;
- * 3. an authorization call (`authorize`, `Gate::allows`, `can`, ...).
+ * 3. an authorization call (`authorize`, `Gate::allows`, `can`, ...);
+ * 4. Laravel route middleware that checks a policy against the bound object on every route of the
+ *    action (`->can('view', 'order')`, `->middleware('can:view,order')`, also on a group).
  *
  * A lookup filtered by an owner field (`UserId: req.body.UserId`, `where('user_id', $owner)`) whose
  * value is not recognizably the signed-in user is neither: the owner may be filled in by middleware
@@ -39,6 +41,8 @@ export interface AccessOptions {
   routes?: RouteTable;
   /** NestJS global prefix (`app.setGlobalPrefix('api')`), from the project index. */
   nestGlobalPrefix?: string;
+  /** `can` middleware on Laravel routes, from the project index. */
+  routeAuthorizations?: RouteAuthorizations;
 }
 
 interface AccessLanguage {
@@ -389,9 +393,21 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
     return false;
   };
 
+  /** The `can` middleware that authorizes every route of a Laravel handler, as evidence. */
+  const routeEvidence = (scope: Node, routes: string[]): FlowStep | undefined => {
+    if (grammar !== 'php' || routes.length === 0) return undefined;
+    const handler = laravelHandler(scope);
+    if (handler) {
+      const steps = routes.map((route) => options.routeAuthorizations?.get(authorizationKey(handler, route)));
+      return steps.every(Boolean) ? { ...steps[0]! } : undefined;
+    }
+    const call = routes.length === 1 ? inlineRouteAuthorization(scope, routes[0]) : undefined;
+    return call ? line(call, lines) : undefined;
+  };
+  const named = grammar === 'php' ? undefined : namedHandlerRoutes(root);
   const endpoints: AccessEndpoint[] = [];
   for (const scope of scopes) {
-    const routes = scope === root ? [] : routesOf(grammar, scope, options.filePath, options.routes, options.nestGlobalPrefix);
+    const routes = scope === root ? [] : routesOf(grammar, scope, options.filePath, options.routes, options.nestGlobalPrefix, named);
     const name = scope === root ? undefined : functionName(scope);
     const mine = [
       ...flows.filter((flow) => owning(flow) === scope),
@@ -400,7 +416,7 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
     // A routed handler is an endpoint even when it reads no request input.
     if (mine.length === 0 && (scope === root || (!readsRequest(scope) && routes.length === 0))) continue;
     const unscoped = mine.filter((flow) => !scopedToOwner(flow));
-    const evidence = unscoped.length > 0 ? ownershipEvidence(spec, scope, lines, owner, authorization) : undefined;
+    const evidence = unscoped.length > 0 ? ownershipEvidence(spec, scope, lines, owner, authorization) ?? routeEvidence(scope, routes) : undefined;
     const unfiltered = unscoped.filter((flow) => !filteredByOwnerField(flow));
     const status: EndpointStatus = mine.length === 0
       ? 'no_object_access'

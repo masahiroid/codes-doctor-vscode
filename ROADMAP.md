@@ -135,7 +135,20 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - NestJS の `app.setGlobalPrefix('api')` を、プロジェクトで1つだけ、`exclude` の指定なしの文字列リテラルで書かれているときに付けます。それ以外（複数・変数・除外指定あり）は付けません。
 - Laravel の暗黙のモデル結合（`/orders/{order}` の `show(Order $order)`、`{order:slug}` を含む）を、引数の行でのオブジェクトの取得として判定します。これまで「オブジェクトの取得なし」になっていた処理が、所有者照合の有無で判定されます。
 - Juice Shop（Express）と DVWA（素のPHP）の測定結果は変わりません。Laravel・NestJS の実プロジェクトでの精度は未測定です。
-- 未対応: 変数経由のルート登録、`Route::controller(...)->group(...)`、`scopeBindings()` による親子の絞り込み、ルートのミドルウェア（`->can(...)`）による認可。
+- 未対応: 変数経由のルート登録、`Route::controller(...)->group(...)`、`scopeBindings()` による親子の絞り込み、ルートのミドルウェア（`->can(...)`）による認可。（`scopeBindings()` 以外は7.10.0で対応）
+
+## 7.10 — コントローラー単位のグループとルートの認可（7.10.0で対応）
+
+7.9で未対応だった項目です。
+
+7.10.0の結果:
+
+- Laravel の `Route::controller(OrderController::class)->group(...)` の中で、文字列で指定したアクション（`Route::get('/orders/{order}', 'show')`）を、グループのコントローラーのメソッドに対応づけます。
+- Laravel の `can` ミドルウェア（`->can('view', 'order')`、`->middleware('can:view,order')`、グループの `middleware('can:...')`・`'middleware' => 'can:...'`）を、所有者照合の根拠として扱います。対象は、指定したモデルがルートのパスパラメータで、アクションのすべてのルートに付いている場合だけです。根拠として、ルートファイルの該当行を示します。クラス名の指定（`->can('create', Order::class)`）は、個々のオブジェクトの確認ではないため扱いません。
+- Express形式で関数を名前で登録する書き方（`router.get('/orders/:id', auth, getOrder)`）に対応しました。対象は、同じファイルの最上位で定義された関数です。
+- `scopeBindings()` は、子を親に結び付けるだけで、親もクライアントが選ぶため、所有者照合として扱わないことにしました。
+- Juice Shop（Express）と DVWA（素のPHP）の測定結果は変わりません。Laravel・NestJS・Next.js の実プロジェクトでの精度は未測定です。
+- 未対応: 他のファイルから読み込んだハンドラー（`router.get('/x', controller.getOrder)`）、実行時に組み立てたパス、`Route::resource` へのミドルウェア（`->middleware('can:...')`）のうちアクションごとに異なる指定、`authorizeResource` による認可。
 
 ## 8.x — 脆弱性情報との連携（検討）
 
