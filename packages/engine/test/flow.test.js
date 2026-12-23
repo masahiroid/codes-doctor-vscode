@@ -554,6 +554,91 @@ export class OrdersController {
   }
 });
 
+test('route controllers, route authorization and handlers registered by name', async () => {
+  const { buildFlowIndex, accessSpecsFor, analyzeAccessWithIndex } = require('../dist/analyzer/flow/project');
+  const { analyzeAccess } = require('../dist/analyzer/flow/access');
+  const summary = (endpoints) => endpoints.map((e) => `${e.function ?? '-'}|${e.route ?? '-'}|${e.status}`);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cd-authz-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'routes'));
+    fs.writeFileSync(path.join(dir, 'routes', 'web.php'), `<?php
+Route::controller(OrderController::class)->prefix('shop')->group(function () {
+  Route::get('/orders/{order}', 'show')->can('view', 'order');
+  Route::put('/orders/{order}', 'update');
+  Route::delete('/orders/{order}', 'destroy')->middleware(['auth', 'can:delete,order']);
+  Route::post('/orders', 'store')->can('create', 'App\\\\Models\\\\Order');
+});
+Route::middleware('can:view,invoice')->group(function () {
+  Route::get('/invoices/{invoice}', [InvoiceController::class, 'show']);
+});
+Route::group(['middleware' => ['auth', 'can:update,invoice']], function () {
+  Route::put('/invoices/{invoice}', [InvoiceController::class, 'update']);
+  Route::get('/a/{invoice}', [InvoiceController::class, 'edit']);
+});
+Route::get('/b/{invoice}', [InvoiceController::class, 'edit']);
+Route::get('/users/{user}/posts/{post}', [PostController::class, 'show'])->scopeBindings();
+Route::get('/c/{order}', fn (Order $order) => $order)->can('view', 'order');
+`);
+    fs.writeFileSync(path.join(dir, 'Controllers.php'), `<?php
+class OrderController {
+  public function show(Order $order) { return $order; }
+  public function update(Order $order) { return $order; }
+  public function destroy(Order $order) { return $order; }
+  public function store(Request $request) { return Order::find($request->input('parent_id')); }
+}
+class InvoiceController {
+  public function show(Invoice $invoice) { return $invoice; }
+  public function update(Invoice $invoice) { return $invoice; }
+  public function edit(Invoice $invoice) { return $invoice; }
+}
+class PostController {
+  public function show(User $user, Post $post) { return $post; }
+}
+`);
+    const files = ['routes/web.php', 'Controllers.php'].map((name) => ({ path: path.join(dir, name), grammar: 'php' }));
+    const index = await buildFlowIndex(files, accessSpecsFor, async (file) => fs.readFileSync(file, 'utf8'));
+    const [routesFile, controllers] = await Promise.all(files.map((file) => analyzeAccessWithIndex(index, file, fs.readFileSync(file.path, 'utf8'))));
+    assert.deepEqual(summary(controllers), [
+      'show|GET /shop/orders/{order}|owner_checked',
+      'update|PUT /shop/orders/{order}|owner_check_missing',
+      'destroy|DELETE /shop/orders/{order}|owner_checked',
+      // A class name is not a path parameter: no object-level authorization.
+      'store|POST /shop/orders|owner_check_missing',
+      'show|GET /invoices/{invoice}|owner_checked',
+      'update|PUT /invoices/{invoice}|owner_checked',
+      // Authorized on one route but not on the other.
+      'edit|GET /a/{invoice}, GET /b/{invoice}|owner_check_missing',
+      // scopeBindings() ties the post to the user, and the client chooses both.
+      'show|GET /users/{user}/posts/{post}|owner_check_missing',
+    ]);
+    assert.deepEqual(controllers[0].evidence, { line: 3, code: "Route::get('/orders/{order}', 'show')->can('view', 'order');", file: files[0].path });
+    assert.equal(controllers[4].evidence.line, 8);
+    assert.deepEqual(summary(routesFile), ['-|GET /c/{order}|owner_checked']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  const express = `const router = express.Router();
+async function getOrder(req, res) { res.json(await Order.findByPk(req.params.id)); }
+const deleteOrder = async (req, res) => { await Order.destroy({ where: { id: req.params.id, userId: req.user.id } }); };
+function helper(req) { return Order.findByPk(req.params.id); }
+router.get('/orders/:id', auth, getOrder);
+router.delete('/orders/:id', deleteOrder);
+router.get('/legacy/:id', getOrder);
+router.get(path, helper);
+function outer() { function getOrder(req) { return Order.findByPk(req.params.id); } }
+`;
+  assert.deepEqual(summary(await analyzeAccess('javascript', express)), [
+    'getOrder|GET /orders/:id, GET /legacy/:id|owner_check_missing',
+    'deleteOrder|DELETE /orders/:id|owner_checked',
+    // Registered with a path that is not a literal: no route.
+    'helper|-|owner_check_missing',
+    // A nested function of the same name is not the registered one.
+    'getOrder|-|owner_check_missing',
+  ]);
+});
+
 test('object access rules compile from rule packs and report endpoints', async () => {
   const { analyzeAccessRules, analyzeTaintRules } = require('../dist/analyzer/flow/ruleTaint');
   const rule = compileTaintRule('BOLA', { type: 'object_access', languages: ['typescript'], owner_references: ['\\bsecurity\\.authenticatedUsers\\.from\\(req\\)'] });

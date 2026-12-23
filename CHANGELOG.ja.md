@@ -7,6 +7,12 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.10.0
+
+- **Laravel のコントローラー単位のグループ**: `Route::controller(OrderController::class)->group(...)` の中で文字列で指定したアクション（`Route::get('/orders/{order}', 'show')`）を、グループのコントローラーに対応づけます。
+- **Laravel のルートの認可**: ルートまたはグループに付いた `can` ミドルウェア（`->can('view', 'order')`、`->middleware('can:view,order')`、`'middleware' => 'can:view,order'`）を、アクションのすべてのルートでパスパラメータを指定しているとき、所有者照合として扱います。根拠はルートファイルの該当行です。クラス名の指定（`->can('create', Order::class)`）は扱いません。`scopeBindings()` は、親もクライアントが選ぶため、所有者照合として扱いません。
+- **名前で登録した Express のハンドラー**: `router.get('/orders/:id', auth, getOrder)` の `getOrder` が同じファイルの最上位で定義されているとき、ルートを付けます。測定結果（Juice Shop・DVWA）は変わりません。
+
 ## 7.9.1
 
 - 依存パッケージ: パッケージ作成ツール @vscode/vsce が使う parse5 を 8.1.1 に更新（GHSA-wp8c-jm64-5g84、下位サロゲートの不正な組み合わせによるサービス拒否）。8.1.1 は vsce の指定範囲 ^8.0.1 に含まれるため、override は不要です。

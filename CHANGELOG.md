@@ -7,6 +7,12 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.10.0
+
+- **Laravel route controllers**: actions named by string inside `Route::controller(OrderController::class)->group(...)` (`Route::get('/orders/{order}', 'show')`) map to the group's controller.
+- **Laravel route authorization**: `can` middleware on a route or its group (`->can('view', 'order')`, `->middleware('can:view,order')`, `'middleware' => 'can:view,order'`) counts as an ownership check when it names a path parameter on every route of the action; the evidence is the line in the routes file. A class name (`->can('create', Order::class)`) does not count. `scopeBindings()` is not treated as an ownership check, because the client chooses the parent too.
+- **Express handlers registered by name**: `router.get('/orders/:id', auth, getOrder)` names `getOrder` when it is defined at the top level of the same file. Benchmark results (Juice Shop, DVWA) are unchanged.
+
 ## 7.9.1
 
 - Dependencies: parse5 8.1.1 for the packaging tool @vscode/vsce (GHSA-wp8c-jm64-5g84, denial of service through incorrect low-surrogate pairing). 8.1.1 is inside vsce's ^8.0.1 range, so no override is needed.
