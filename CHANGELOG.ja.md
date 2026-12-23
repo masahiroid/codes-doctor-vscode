@@ -7,6 +7,11 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.9.1
+
+- 依存パッケージ: パッケージ作成ツール @vscode/vsce が使う parse5 を 8.1.1 に更新（GHSA-wp8c-jm64-5g84、下位サロゲートの不正な組み合わせによるサービス拒否）。8.1.1 は vsce の指定範囲 ^8.0.1 に含まれるため、override は不要です。
+- 依存パッケージ: エンジンの es-toolkit を 1.54.0 に更新（GHSA-mc5p-3gj7-h877、`compat` の `template` のオプションによるコード注入。mermaid 経由）。
+
 ## 7.9.0
 
 - **ルートの接頭辞**: Laravel の `Route::prefix('admin')->group(...)` と `Route::group(['prefix' => 'admin'], ...)` の中のルートに、グループの接頭辞を付けます（入れ子のグループを含む。文字列リテラルでない接頭辞は `*` と表示）。NestJS のコントローラーには、プロジェクトで `app.setGlobalPrefix('api')` が1つだけ、`exclude` の指定なしの文字列リテラルで書かれているとき、その接頭辞を付けます。

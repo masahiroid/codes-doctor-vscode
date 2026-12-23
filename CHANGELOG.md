@@ -7,6 +7,11 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.9.1
+
+- Dependencies: parse5 8.1.1 for the packaging tool @vscode/vsce (GHSA-wp8c-jm64-5g84, denial of service through incorrect low-surrogate pairing). 8.1.1 is inside vsce's ^8.0.1 range, so no override is needed.
+- Dependencies: es-toolkit 1.54.0 in the engine (GHSA-mc5p-3gj7-h877, code injection through `compat` `template` options; through mermaid).
+
 ## 7.9.0
 
 - **Route prefixes**: Laravel routes inside `Route::prefix('admin')->group(...)` and `Route::group(['prefix' => 'admin'], ...)` get the group's prefix (nested groups included; a prefix that is not a string literal is shown as `*`). NestJS controllers get the global prefix from `app.setGlobalPrefix('api')` when the project sets exactly one, as a string literal without `exclude` options.
