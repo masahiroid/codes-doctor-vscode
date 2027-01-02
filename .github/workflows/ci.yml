@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 24 builds the releases; 26 runs alongside it until releases move to it.
+        # 26 builds the releases; 24 is the oldest version the CLI supports.
         node: [24, 26]
     steps:
       - uses: actions/checkout@v7
