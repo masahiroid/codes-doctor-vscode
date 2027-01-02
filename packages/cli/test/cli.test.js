@@ -99,7 +99,7 @@ test('analyzes a folder end to end and reports through the exit code', () => {
     const html = fs.readFileSync(summary.reportPath, 'utf8');
     assert.match(html, /<html lang="en">/);
     assert.match(html, /data-report-library="chart"/);
-    assert.doesNotMatch(html, /cdn\.jsdelivr\.net/);
+    assert.doesNotMatch(html, /<script\b[^>]*\ssrc\s*=/i, 'the report loads no external script');
 
     const failed = spawnSync('node', [BIN, 'analyze', repo, '--out', out, '--min-security', '100'], { encoding: 'utf8' });
     assert.equal(failed.status, 1);

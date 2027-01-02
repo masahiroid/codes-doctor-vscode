@@ -57,6 +57,16 @@ function* files(dir, root = dir) {
   }
 }
 
+/** The labels of a target; a new target has none yet. */
+function readExpected(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return { findings: [], misses: [] };
+    throw error;
+  }
+}
+
 const key = (finding) => `${finding.category}|${finding.file}|${finding.line}`;
 
 let failed = false;
@@ -94,7 +104,7 @@ for (const target of config.targets) {
   }
 
   const expectedPath = path.join(BENCH, 'expected', `${target.name}.json`);
-  const expected = fs.existsSync(expectedPath) ? JSON.parse(fs.readFileSync(expectedPath, 'utf8')) : { findings: [], misses: [] };
+  const expected = readExpected(expectedPath);
   const labels = new Map(expected.findings.map((f) => [key(f), f]));
   const foundKeys = new Set(found.map(key));
   const tp = expected.findings.filter((f) => f.label === 'tp' && foundKeys.has(key(f)));

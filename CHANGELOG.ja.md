@@ -7,6 +7,12 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.10.1
+
+- 依存パッケージ: エンジン・CLI・拡張機能の minimatch を 11.0.33、@isaacs/nonrecursive-glob-match を 1.1.15 に更新（@typescript-eslint/typescript-estree とパッケージ作成ツール @vscode/vsce 経由）。GHSA-p9q2-3w37-w9wr（パターンのコンパイル時のCPU枯渇）、GHSA-x3pc-7mcg-p4r2 と GHSA-69rp-mmxg-f33g（キャッシュによるメモリ枯渇）への対応です。vsce の override は ^11.0.25 以上にしました。
+- **セキュリティの強化**（CodeQL の指摘）: レポートのコピーボタンは、Webview 自身のオリジンからの結果だけを受け付けます。保存済みレポートのスクリプトは、バックトラックする正規表現を使わずに探します。LLM の結果をレポートへ保存するとき、読み込み前のファイルの存在確認をやめました。
+- **GitHub Actions**: このリポジトリのワークフローで使う第三者のアクションをコミットで固定しました（azure/login 3.1.1、dependabot/fetch-metadata 3.1.0）。公開しているアクションは actions/setup-node v7 を使います。
+
 ## 7.10.0
 
 - **Laravel のコントローラー単位のグループ**: `Route::controller(OrderController::class)->group(...)` の中で文字列で指定したアクション（`Route::get('/orders/{order}', 'show')`）を、グループのコントローラーに対応づけます。

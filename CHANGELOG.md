@@ -7,6 +7,12 @@ All notable changes to the Codes Doctor monorepo (`@codes-doctor/engine`, `codes
 
 ---
 
+## 7.10.1
+
+- Dependencies: minimatch 11.0.33 and @isaacs/nonrecursive-glob-match 1.1.15 in the engine, CLI and extension, through @typescript-eslint/typescript-estree and the packaging tool @vscode/vsce (GHSA-p9q2-3w37-w9wr, CPU exhaustion while compiling a pattern; GHSA-x3pc-7mcg-p4r2 and GHSA-69rp-mmxg-f33g, memory exhaustion through the caches). The vsce override now requires ^11.0.25.
+- **Security hardening** (CodeQL findings): the report's copy buttons accept results only from the webview's own origin, and a saved report's scripts are located without backtracking regular expressions. Saving an LLM result into a report no longer checks for the file before reading it.
+- **GitHub Actions**: third-party actions in this repository's workflows are pinned to a commit (azure/login 3.1.1, dependabot/fetch-metadata 3.1.0), and the published action uses actions/setup-node v7.
+
 ## 7.10.0
 
 - **Laravel route controllers**: actions named by string inside `Route::controller(OrderController::class)->group(...)` (`Route::get('/orders/{order}', 'show')`) map to the group's controller.

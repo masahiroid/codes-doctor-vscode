@@ -17,15 +17,11 @@ const SELF_LOCALIZED_DIRS = [path.join('report', 'browser')];
 
 /**
  * Translations are inserted into JavaScript literals, so they must be escaped for the
- * literal they land in: quotes for '…' and "…" strings, backticks and `${` for templates.
+ * literal they land in: backslashes, quotes for '…' and "…" strings, backticks and `${` for templates.
  */
-function escaperFor(node, text) {
-  const backslashes = (value) => value.replace(/\\/g, '\\\\');
-  if (ts.isStringLiteral(node)) {
-    const quote = text[0];
-    return (value) => backslashes(value).replace(new RegExp(quote, 'g'), '\\' + quote);
-  }
-  return (value) => backslashes(value).replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+function escaperFor(node) {
+  const special = ts.isStringLiteral(node) ? /[\\'"]/g : /[\\`]|\$\{/g;
+  return (value) => value.replace(special, '\\$&');
 }
 
 export function localize(code, filename) {
@@ -37,7 +33,7 @@ export function localize(code, filename) {
         node.kind === ts.SyntaxKind.TemplateTail) {
       const start = node.getStart(tree);
       const original = code.slice(start, node.end);
-      const escape = escaperFor(node, original);
+      const escape = escaperFor(node);
       const translated = original.replace(japanese, (phrase) => {
         if (!(phrase in translations)) throw new Error(`Missing English report translation in ${filename}: ${phrase}`);
         return escape(translations[phrase]);
