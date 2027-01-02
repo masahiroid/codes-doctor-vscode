@@ -1,0 +1,61 @@
+{
+  "findings": [
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/ArticleController.php",
+      "line": 78,
+      "label": "fp",
+      "note": "public data: anyone may read an article"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/CommentController.php",
+      "line": 32,
+      "label": "fp",
+      "note": "public data: comments of an article"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/CommentController.php",
+      "line": 46,
+      "label": "fp",
+      "note": "any user may comment on a public article; the comment gets the signed-in user"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/FavoriteController.php",
+      "line": 28,
+      "label": "fp",
+      "note": "changes only the signed-in user's favorites; the article is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/FavoriteController.php",
+      "line": 43,
+      "label": "fp",
+      "note": "changes only the signed-in user's favorites; the article is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/ProfileController.php",
+      "line": 29,
+      "label": "fp",
+      "note": "public data: user profile"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/ProfileController.php",
+      "line": 40,
+      "label": "fp",
+      "note": "changes only whom the signed-in user follows; the profile is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "app/Http/Controllers/Api/ProfileController.php",
+      "line": 55,
+      "label": "fp",
+      "note": "changes only whom the signed-in user follows; the profile is public"
+    }
+  ],
+  "misses": []
+}

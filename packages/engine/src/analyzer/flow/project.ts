@@ -7,6 +7,9 @@ import { accessSpec, analyzeAccess } from './access';
 import type { AccessEndpoint, AccessOptions } from './access';
 import { isLaravelRoutesFile, laravelRouteTable, nestGlobalPrefix, nestGlobalPrefixes } from './routes';
 import type { RouteAuthorizations, RouteTable } from './routes';
+import { importedHandlerRoutes } from './expressRoutes';
+import { collectRequestAuthorizations } from './laravelAuthorization';
+import type { RequestAuthorizations } from './laravelAuthorization';
 import type { DataFlow, FlowStep, FunctionSummary, SummaryResolver, Taint } from './taint';
 
 /**
@@ -46,6 +49,10 @@ export interface FlowIndex {
   readonly routes: RouteTable;
   /** `can` middleware on those routes, per `Class@method route`. */
   readonly routeAuthorizations: RouteAuthorizations;
+  /** Form requests whose `authorize()` checks the signed-in user, per class name. */
+  readonly requestAuthorizations: RequestAuthorizations;
+  /** Express style routes of functions registered in another file, per absolute path of the defining file. */
+  readonly handlerRoutes: Map<string, RouteTable>;
   /** NestJS global prefixes set by `app.setGlobalPrefix(...)` anywhere in the project. */
   readonly nestPrefixes: Set<string>;
 }
@@ -154,7 +161,7 @@ function resolverFor(index: FlowIndex, key: string, file: string): SummaryResolv
   };
 }
 
-const emptyIndex = (): FlowIndex => ({ bindings: new Map(), summaries: new Map(), routes: new Map(), routeAuthorizations: new Map(), nestPrefixes: new Set() });
+const emptyIndex = (): FlowIndex => ({ bindings: new Map(), summaries: new Map(), routes: new Map(), routeAuthorizations: new Map(), requestAuthorizations: new Map(), handlerRoutes: new Map(), nestPrefixes: new Set() });
 
 /**
  * Summarize every function of the project. Two rounds connect a call to a function in another
@@ -164,7 +171,7 @@ export async function buildFlowIndex(files: readonly ProjectFile[], specsFor: Sp
   const known = new Set(files.map((file) => path.resolve(file.path)));
   let index = emptyIndex();
   for (let round = 0; round < rounds; round++) {
-    const next: FlowIndex = { bindings: index.bindings, summaries: new Map(), routes: index.routes, routeAuthorizations: index.routeAuthorizations, nestPrefixes: index.nestPrefixes };
+    const next: FlowIndex = { ...index, summaries: new Map() };
     for (const file of files) {
       const absolute = path.resolve(file.path);
       const specs = specsFor(file.grammar);
@@ -178,7 +185,11 @@ export async function buildFlowIndex(files: readonly ProjectFile[], specsFor: Sp
       await withSyntaxTree(file.grammar, content, (tree) => {
         if (round === 0 && JAVASCRIPT_GRAMMARS.has(file.grammar)) next.bindings.set(absolute, collectBindings(tree.rootNode, absolute, known));
         if (round === 0 && file.grammar === 'php' && isLaravelRoutesFile(file.path)) laravelRouteTable(tree.rootNode, file.path, next.routes, next.routeAuthorizations);
-        if (round === 0 && JAVASCRIPT_GRAMMARS.has(file.grammar)) nestGlobalPrefixes(tree.rootNode, next.nestPrefixes);
+        if (round === 0 && file.grammar === 'php') collectRequestAuthorizations(tree.rootNode, file.path, next.requestAuthorizations);
+        if (round === 0 && JAVASCRIPT_GRAMMARS.has(file.grammar)) {
+          nestGlobalPrefixes(tree.rootNode, next.nestPrefixes);
+          importedHandlerRoutes(tree.rootNode, next.bindings.get(absolute), next.handlerRoutes);
+        }
         for (const { key, spec } of specs) {
           const analysis = new FlowAnalysis(spec, content, resolverFor(index, key, absolute));
           analysis.summarize(functionScopes(spec, tree.rootNode));
@@ -227,7 +238,7 @@ export const ACCESS_KEY = 'object-access';
 
 /** Access endpoints of one file, following lookups in other files through the index. */
 export async function analyzeAccessWithIndex(index: FlowIndex, file: ProjectFile, content: string, options: AccessOptions = {}, key = ACCESS_KEY): Promise<AccessEndpoint[]> {
-  return analyzeAccess(file.grammar, content, { filePath: file.path, routes: index.routes, routeAuthorizations: index.routeAuthorizations, nestGlobalPrefix: nestGlobalPrefix(index.nestPrefixes), ...options }, resolverFor(index, key, path.resolve(file.path)));
+  return analyzeAccess(file.grammar, content, { filePath: file.path, routes: index.routes, routeAuthorizations: index.routeAuthorizations, requestAuthorizations: index.requestAuthorizations, handlerRoutes: index.handlerRoutes.get(path.resolve(file.path)), nestGlobalPrefix: nestGlobalPrefix(index.nestPrefixes), ...options }, resolverFor(index, key, path.resolve(file.path)));
 }
 
 module.exports = { buildFlowIndex, analyzeFileWithIndex, accessSpecsFor, ACCESS_KEY, analyzeAccessWithIndex };

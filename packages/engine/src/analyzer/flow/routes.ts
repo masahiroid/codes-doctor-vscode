@@ -2,6 +2,8 @@ import type { Node } from '../syntax/treeSitter';
 import { namedChildren, walk } from '../syntax/treeSitter';
 import type { FlowGrammar } from './spec';
 import { functionName } from './syntax';
+import { registeredRoutes, wrappedRoute } from './expressRoutes';
+import { actionCovered, actionOptions, chainedActions } from './laravelAuthorization';
 
 /**
  * Route definitions read from the syntax tree, so an endpoint is named by its HTTP method and path:
@@ -18,11 +20,10 @@ import { functionName } from './syntax';
  *
  * - Laravel `Route::controller(OrderController::class)->group(...)`: an action given by name only
  *   (`Route::get('/orders/{id}', 'show')`) belongs to the group's controller.
- * - Express style registration of a function by name: `router.get('/orders/:id', auth, getOrder)`,
- *   when `getOrder` is defined at the top level of the same file.
+ * - Express style registration of a function by name, from the same file or another one: expressRoutes.ts.
  *
- * A prefix that is not a string literal is written as `*`. Handlers imported from other files and
- * routes built at run time are not followed; those handlers keep their function name only.
+ * A prefix that is not a string literal is written as `*`. Routes built at run time are not
+ * followed; those handlers keep their function name only.
  *
  * Laravel's route authorization middleware (`->can('view', 'order')`, `->middleware('can:view,order')`,
  * also on a group) is recorded when it names a path parameter of the route: Laravel then checks the
@@ -45,10 +46,10 @@ export const authorizationKey = (handler: string, route: string) => `${handler} 
 const unquote = (text: string) => text.replace(/^['"`]|['"`]$/g, '');
 // Split instead of trimming with a regular expression: paths come from the scanned code.
 const join = (...parts: string[]) => `/${parts.flatMap((part) => part.split('/')).filter(Boolean).join('/')}`;
-const shortClass = (name: string) => name.replace(/::class$/, '').split('\\').at(-1) ?? name;
+export const shortClass = (name: string) => name.replace(/::class$/, '').split('\\').at(-1) ?? name;
 
 /** The string literal value of a node, or undefined when it is not a plain string. */
-function literal(node: Node | undefined): string | undefined {
+export function literal(node: Node | undefined): string | undefined {
   if (!node) return undefined;
   const inner = node.type === 'argument' ? namedChildren(node)[0] : node;
   if (!inner || !/^(?:string|encapsed_string|template_string)$/.test(inner.type)) return undefined;
@@ -163,48 +164,17 @@ export function laravelRoutes(scope: Node, routes: RouteTable | undefined): stri
 
 const EXPRESS_CALLEE = /^(?:app|router|\w+Router|server)\.(get|post|put|patch|delete|all)$/i;
 
-/** Whether a function is defined at the top level of its module (`function f`, `const f = () => ...`, exported or not). */
-function topLevel(scope: Node): boolean {
-  let node: Node | null = scope.parent;
-  if (node?.type === 'variable_declarator') node = node.parent;
-  if (node && /^(?:lexical_declaration|variable_declaration)$/.test(node.type)) node = node.parent;
-  if (node?.type === 'export_statement') node = node.parent;
-  return node?.type === 'program';
-}
-
-/**
- * Routes of functions registered by name in one file: `getOrder` → `GET /orders/:id` for
- * `router.get('/orders/:id', auth, getOrder)`. Only the last argument is the handler; the ones
- * before it are middleware.
- */
-export function namedHandlerRoutes(root: Node): RouteTable {
-  const table: RouteTable = new Map();
-  walk(root, (node) => {
-    if (node.type !== 'call_expression') return true;
-    const method = EXPRESS_CALLEE.exec(node.childForFieldName('function')?.text ?? '')?.[1];
-    const args = namedChildren(node.childForFieldName('arguments') ?? node).filter((child) => !/comment/.test(child.type));
-    const path = literal(args[0]);
-    const handler = args.at(-1);
-    if (!method || path === undefined || args.length < 2 || handler?.type !== 'identifier') return true;
-    const route = `${method.toUpperCase()} ${path}`;
-    table.set(handler.text, [...new Set([...(table.get(handler.text) ?? []), route])]);
-    return true;
-  });
-  return table;
-}
-
 /**
  * The routes a handler is reachable at; empty when no route definition names it. `named` holds the
- * routes of functions registered by name in the same file (`namedHandlerRoutes`).
+ * routes of functions registered by name, in the same file or in others (expressRoutes.ts).
  */
-export function routesOf(grammar: FlowGrammar, scope: Node, filePath?: string, routes?: RouteTable, nestGlobalPrefix?: string, named?: RouteTable): string[] {
+export function routesOf(grammar: FlowGrammar, scope: Node, filePath?: string, routes?: RouteTable, nestGlobalPrefix?: string, named?: { root: Node; tables: ReadonlyArray<RouteTable | undefined> }): string[] {
   const inline = inlineRoute(scope, grammar, filePath);
   if (inline) return [inline];
   if (grammar === 'php') return laravelRoutes(scope, routes);
-  const route = nestRoute(scope, nestGlobalPrefix) ?? nextRoute(scope, filePath);
+  const route = wrappedRoute(scope) ?? nestRoute(scope, nestGlobalPrefix) ?? nextRoute(scope, filePath);
   if (route) return [route];
-  const name = named && topLevel(scope) ? functionName(scope) : undefined;
-  return name ? named?.get(name) ?? [] : [];
+  return named ? registeredRoutes(scope, named.root, named.tables) : [];
 }
 
 /** Path parameter names of a route: `id` in `/orders/{id}`, `/orders/{id?}`, `/orders/{id:slug}`, `/orders/:id` or `/orders/[id]`. */
@@ -231,7 +201,7 @@ const laravelPrefix = (filePath?: string) => (filePath && /(?:^|[\\/])routes[\\/
 const PHP_CALLS = /^(?:scoped_call_expression|member_call_expression)$/;
 const PHP_CLOSURES = /^(?:anonymous_function|anonymous_function_creation_expression|arrow_function)$/;
 const UNKNOWN_SEGMENT = '*';
-const phpArguments = (call: Node) => namedChildren(call.childForFieldName('arguments') ?? call).filter((child) => child.type === 'argument');
+export const phpArguments = (call: Node) => namedChildren(call.childForFieldName('arguments') ?? call).filter((child) => child.type === 'argument');
 const phpReceiver = (call: Node) => call.childForFieldName('scope') ?? call.childForFieldName('object');
 
 /** The prefix set along a `Route::prefix('admin')->middleware('auth')->group(...)` chain, `*` when not literal. */
@@ -279,7 +249,7 @@ function enclosingGroups(node: Node): Node[] {
 const groupAttributes = (call: Node) => (phpArguments(call).length > 1 ? phpArguments(call)[0] : undefined);
 
 /** The calls of a chain, from the outermost (`group`) to the innermost (`Route::controller`). */
-function chainCalls(call: Node): Node[] {
+export function chainCalls(call: Node): Node[] {
   const calls: Node[] = [];
   for (let node: Node | null = call; node && PHP_CALLS.test(node.type); node = phpReceiver(node)) calls.push(node);
   return calls;
@@ -303,7 +273,7 @@ function groupController(node: Node): string | undefined {
 }
 
 /** String literals of a value: `'a'`, or the string elements of `['a', 'b']`. */
-function literals(node: Node | undefined): string[] {
+export function literals(node: Node | undefined): string[] {
   if (!node) return [];
   const inner = node.type === 'argument' ? namedChildren(node)[0] : node;
   if (inner?.type !== 'array_creation_expression') {
@@ -314,15 +284,19 @@ function literals(node: Node | undefined): string[] {
 }
 
 /** Models named by `can` middleware: `order` in `'can:view,order'`. */
-const canMiddlewareModels = (middleware: string[]) =>
+export const canMiddlewareModels = (middleware: string[]) =>
   middleware.flatMap((entry) => /^can:[^,]+,(.+)$/.exec(entry)?.[1].split(',').map((model) => model.trim()) ?? []);
 
-/** `can` authorization in one call of a route chain: `->can('view', 'order')` or `->middleware('can:view,order')`. */
-function canModels(call: Node): string[] {
+/**
+ * `can` authorization in one call of a route chain: `->can('view', 'order')`, `->middleware('can:view,order')`,
+ * or for one action of a resource `->middlewareFor('show', 'can:view,order')`.
+ */
+function canModels(call: Node, action?: string): string[] {
   const name = call.childForFieldName('name')?.text;
   const args = phpArguments(call);
   if (name === 'can' && args.length > 1) return literals(args[1]);
   if (name === 'middleware') return canMiddlewareModels(args.flatMap(literals));
+  if (name === 'middlewareFor' && action && literals(args[0]).includes(action)) return canMiddlewareModels(args.slice(1).flatMap(literals));
   return [];
 }
 
@@ -337,18 +311,23 @@ function attributeCanModels(argument: Node | undefined): string[] {
   return [];
 }
 
+/** All calls of the chain a route is defined in, before and after the call that defines it. */
+function routeChain(routeCall: Node): Node[] {
+  let top = routeCall;
+  while (top.parent && PHP_CALLS.test(top.parent.type) && phpReceiver(top.parent)?.equals(top)) top = top.parent;
+  return chainCalls(top);
+}
+
 /**
  * The `can` middleware that authorizes a route against a path parameter, on the route itself
  * (`Route::get(...)->can('view', 'order')`, before or after the method) or on a group around it.
  * Returns the call that sets it.
  */
-function routeAuthorization(routeCall: Node, route: string): Node | undefined {
+function routeAuthorization(routeCall: Node, route: string, action?: string): Node | undefined {
   const parameters = new Set(pathParameters(route));
   const authorizes = (models: string[]) => models.some((model) => parameters.has(model));
   // The route's own chain: calls before it (`Route::middleware(...)->get`) and after it (`->can(...)`).
-  let top = routeCall;
-  while (top.parent && PHP_CALLS.test(top.parent.type) && phpReceiver(top.parent)?.equals(top)) top = top.parent;
-  const own = chainCalls(top).find((call) => authorizes(canModels(call)));
+  const own = routeChain(routeCall).find((call) => authorizes(canModels(call, action)));
   if (own) return own;
   for (const group of enclosingGroups(routeCall)) {
     if (authorizes(attributeCanModels(groupAttributes(group)))) return group;
@@ -394,9 +373,9 @@ export function laravelRouteTable(root: Node, filePath: string, table: RouteTabl
   const filePrefix = laravelPrefix(filePath);
   const lines = root.text.split('\n');
   let current: Node = root;
-  const add = (handler: string, route: string) => {
+  const add = (handler: string, route: string, action?: string) => {
     table.set(handler, [...new Set([...(table.get(handler) ?? []), route])]);
-    const authorization = authorizations ? routeAuthorization(current, route) : undefined;
+    const authorization = authorizations ? routeAuthorization(current, route, action) : undefined;
     const key = authorizationKey(handler, route);
     if (authorization && !authorizations?.has(key)) {
       const row = authorization.startPosition.row;
@@ -409,36 +388,46 @@ export function laravelRouteTable(root: Node, filePath: string, table: RouteTabl
     const method = node.childForFieldName('name')?.text ?? '';
     const receiver = node.childForFieldName('scope') ?? node.childForFieldName('object');
     if (!receiver || !/^Route\b/.test(receiver.text)) return true;
-    const args = phpArguments(node);
+    const all = phpArguments(node);
+    // `Route::match(['put', 'patch'], '/orders/{id}', ...)` names its methods first.
+    const matched = method === 'match' ? literals(all[0]) : undefined;
+    const args = matched ? all.slice(1) : all;
     const path = literal(args[0]);
     if (path === undefined) return true;
     current = node;
     const prefix = join(filePrefix, groupPrefix(node));
     if (/^(?:resource|apiResource)$/.test(method)) {
-      const controller = namedChildren(args[1] ?? node).find((child) => child.type === 'class_constant_access_expression');
+      const given = args[1] ? namedChildren(args[1])[0] : undefined;
+      const controller = given?.type === 'class_constant_access_expression' ? given.text : literal(given);
       if (!controller) return true;
       const param = resourceParameter(path);
+      // `photos.comments` is nested: `/photos/{photo}/comments`.
+      const parents = path.split('.');
+      const base = join(prefix, ...parents.slice(0, -1).flatMap((parent) => [parent, `{${resourceParameter(parent)}}`]), parents[parents.length - 1]);
+      const selected = [actionOptions(args[2]), chainedActions(routeChain(node))];
       for (const [action, verb, suffix, api] of RESOURCE_ACTIONS) {
-        if (method === 'apiResource' && !api) continue;
-        add(`${shortClass(controller.text)}@${action}`, `${verb} ${join(prefix, path)}${suffix.replace('{param}', `{${param}}`)}`);
+        if ((method === 'apiResource' && !api) || !actionCovered(action, ...selected)) continue;
+        add(`${shortClass(controller)}@${action}`, `${verb} ${base}${suffix.replace('{param}', `{${param}}`)}`, action);
       }
       return true;
     }
-    if (!HTTP_METHODS.test(method)) return true;
+    if (!matched && !HTTP_METHODS.test(method)) return true;
     const handler = args[1] ? namedChildren(args[1])[0] : undefined;
-    const route = `${method.toUpperCase()} ${join(prefix, path)}`;
+    const register = (target: string) => {
+      for (const verb of matched ?? [method]) add(target, `${verb.toUpperCase()} ${join(prefix, path)}`);
+    };
     if (handler?.type === 'array_creation_expression') {
       const [controller, action] = namedChildren(handler).map((element) => namedChildren(element)[0]);
       const actionName = literal(action);
-      if (controller?.type === 'class_constant_access_expression' && actionName) add(`${shortClass(controller.text)}@${actionName}`, route);
+      if (controller?.type === 'class_constant_access_expression' && actionName) register(`${shortClass(controller.text)}@${actionName}`);
     } else if (handler?.type === 'class_constant_access_expression') {
-      add(`${shortClass(handler.text)}@__invoke`, route);
+      register(`${shortClass(handler.text)}@__invoke`);
     } else {
       const text = literal(args[1]);
       const at = text ? /^([\w\\]+)@(\w+)$/.exec(text) : null;
       const controller = text && /^\w+$/.test(text) ? groupController(node) : undefined;
-      if (at) add(`${shortClass(at[1])}@${at[2]}`, route);
-      else if (controller) add(`${controller}@${text}`, route);
+      if (at) register(`${shortClass(at[1])}@${at[2]}`);
+      else if (controller) register(`${controller}@${text}`);
     }
     return true;
   });

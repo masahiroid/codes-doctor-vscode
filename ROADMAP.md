@@ -31,7 +31,7 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - **SQLの文脈判定**: エスケープ関数を通っていても、引用符の外で使われていれば検出します。
 - **評価基盤**: Juice Shop、DVWA、普通の実プロジェクト数件を固定の版で取得し、検出数・見逃し・誤検知をCIで回帰テストします。数値が悪化する変更はマージしません。
 
-7.1.0の結果: 本物の検出 34→38件、誤検知 6→0件、既知の見逃し 7→3件（Juice Shop・DVWA）。評価基盤（`packages/engine/benchmark/security`）はCIで実行しています。普通の実プロジェクトの追加は未着手です。
+7.1.0の結果: 本物の検出 34→38件、誤検知 6→0件、既知の見逃し 7→3件（Juice Shop・DVWA）。評価基盤（`packages/engine/benchmark/security`）はCIで実行しています。普通の実プロジェクトは7.11.0で追加しました。
 
 ## 7.2 — BOLA（認可不備）の決定論的判定（7.2.0で対応）
 
@@ -149,6 +149,19 @@ Codes Doctor のセキュリティ点検機能の今後の計画です。7.0.0 �
 - `scopeBindings()` は、子を親に結び付けるだけで、親もクライアントが選ぶため、所有者照合として扱わないことにしました。
 - Juice Shop（Express）と DVWA（素のPHP）の測定結果は変わりません。Laravel・NestJS・Next.js の実プロジェクトでの精度は未測定です。
 - 未対応: 他のファイルから読み込んだハンドラー（`router.get('/x', controller.getOrder)`）、実行時に組み立てたパス、`Route::resource` へのミドルウェア（`->middleware('can:...')`）のうちアクションごとに異なる指定、`authorizeResource` による認可。
+
+## 7.11 — 他のファイルのハンドラーと実プロジェクトでの測定（7.11.0で対応）
+
+7.10で未対応だった項目と、7.1から未着手だった実プロジェクトでの測定です。
+
+7.11.0の結果:
+
+- Express形式のルートを、別ファイルの関数（import / require、既定のエクスポート）、ハンドラーを返す関数（`retrieveBasket()`）、ラッパー（`asyncHandler(...)`）に対応づけます。Juice Shop のハンドラーにも、メソッドとパスが付くようになりました。
+- Laravel の認可を、コンストラクターの `authorizeResource` と `middleware('can:...')->only(...)`、リソースの `middlewareFor`、フォームリクエストの `authorize()` からも読み取ります。根拠になるのは、アクションのすべてのルートのパスパラメータを対象にしている場合だけです。条件分岐の中の指定と、`return true;` を含む `authorize()` は根拠にしません。
+- 測定で見つかった不足を補いました。文字列で指定したコントローラーの `Route::resource`、`only`・`except`、入れ子のリソース、`Route::match`、NextAuth のセッション、同じファイルの確認用の関数です。
+- 実プロジェクト3件（コミット固定）を評価基盤に加えました。BOLAの結果は、Laravel RealWorld が本物0・誤検知8、NestJS RealWorld が本物4・誤検知8、taxonomy（Next.js）が本物0・誤検知0です。誤検知は、すべて公開データの参照か、公開データに対する本人の操作です。公開してよいデータかどうかは、コードからは判断できません。
+- Juice Shop と DVWA の測定結果は変わりません。
+- 未対応: コントローラーのインスタンスのメソッド（`new OrderController().show`）、`app.use('/api', router)` の接頭辞、実行時に組み立てたパス、別ファイルにある確認用の関数、Laravel の `HasMiddleware`（静的な `middleware()` メソッド）と PHP 属性による認可、NestJS の Guard。
 
 ## 8.x — 脆弱性情報との連携（検討）
 
