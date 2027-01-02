@@ -41,6 +41,35 @@ test('agent prompt is copied verbatim without the review instruction prefix', as
   assert.equal(copied, markdown);
 });
 
+test('copy results are accepted only from the webview\'s own origin', () => {
+  let status;
+  const listeners = [];
+  const element = () => ({ style: {}, setAttribute() {}, append() {}, appendChild() {}, addEventListener() {} });
+  const result = { getAttribute: () => '# review', before() {} };
+  const document = {
+    documentElement: { lang: 'en' }, body: { appendChild() {} },
+    getElementById: id => id === 'llmResult' ? result : null,
+    createElementNS: element,
+    createElement(tag) { const el = element(); if (tag === 'span') status = el; return el; },
+  };
+  const window = { origin: 'vscode-webview://report', addEventListener(name, fn) { listeners.push(fn); } };
+  vm.runInNewContext('(' + reviewCopySource() + ')()', { document, window, navigator: {}, acquireVsCodeApi: () => ({ postMessage() {} }) });
+  const send = origin => listeners.forEach(fn => fn({ origin, data: { type: 'reviewCopied', id: 'llmResult', ok: true } }));
+  send('https://attacker.invalid');
+  assert.equal(status.textContent, undefined);
+  send('vscode-webview://report');
+  assert.equal(status.textContent, 'Copied');
+});
+
+test('script elements are found with unusual end tags and in linear time', () => {
+  const old = '<SCRIPT>(function installReviewCopy() {\n// old\n})();</script\t\n bar>';
+  assert.ok(injectReviewCopy(old).includes(reviewCopySource()));
+  const hostile = '<script>' + '(function installReviewCopy() {'.repeat(50000);
+  const started = process.hrtime.bigint();
+  assert.equal(injectReviewCopy(hostile), hostile);
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e9 < 2, 'must not backtrack');
+});
+
 test('existing copy script is upgraded without duplication or replacement token corruption', () => {
   const old = '<script>(function installReviewCopy() {\n// old\n})();</script>';
   const updated = injectReviewCopy(old);

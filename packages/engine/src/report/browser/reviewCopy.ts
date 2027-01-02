@@ -59,6 +59,8 @@ export function installReviewCopy() {
         : (ja ? 'コピーに失敗しました。再試行してください。' : 'Copy failed. Please try again.');
     };
     if (vscode) window.addEventListener('message', (event: MessageEvent) => {
+      // VS Code relays extension messages from the webview's own origin.
+      if (event.origin !== window.origin) return;
       if (event.data?.type === 'reviewCopied' && event.data.id === id) done(event.data.ok);
     });
     button.addEventListener('click', async () => {
@@ -90,17 +92,45 @@ export function reviewCopySource(): string {
     .replace('AGENT_PROMPT_TARGET_ID_PLACEHOLDER', JSON.stringify(AGENT_PROMPT_TARGET_ID));
 }
 
+interface ScriptBlock { start: number; end: number; content: string }
+
+/** The `<script>` elements of a report, found in one pass whatever the input looks like. */
+function scriptBlocks(html: string): ScriptBlock[] {
+  // ASCII only, so offsets stay the same as in the original text.
+  const lower = html.replace(/[A-Z]+/g, (text) => text.toLowerCase());
+  /** Index of the next tag with exactly this name (`<script-x>` is another element). */
+  const tag = (open: string, from: number) => {
+    let at = lower.indexOf(open, from);
+    while (at >= 0 && !/[\s/>]/.test(lower.charAt(at + open.length))) at = lower.indexOf(open, at + open.length);
+    return at;
+  };
+  const blocks: ScriptBlock[] = [];
+  for (let start = tag('<script', 0); start >= 0;) {
+    const opened = lower.indexOf('>', start);
+    const close = opened < 0 ? -1 : tag('</script', opened + 1);
+    const closed = close < 0 ? -1 : lower.indexOf('>', close);
+    if (closed < 0) break;
+    blocks.push({ start, end: closed + 1, content: html.slice(opened + 1, close) });
+    start = tag('<script', closed + 1);
+  }
+  return blocks;
+}
+
+const INSTALLED_START = '(function installReviewCopy() {';
+const INSTALLED_END = '\n})();';
 const reviewCopyScript = `<script>(${reviewCopySource()})();</script>`;
 export function injectReviewCopy(html: string) {
   // Never search/replace source-code text displayed in escaped AST previews.
-  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)];
-  const installed = scripts.find((match) => /\(function installReviewCopy\(\) \{/.test(match[1]));
+  const scripts = scriptBlocks(html);
+  const installed = scripts.find((script) => script.content.includes(INSTALLED_START));
   if (installed) {
-    const updated = installed[0].replace(/\(function installReviewCopy\(\) \{[\s\S]*?\n\}\)\(\);/, () => '(' + reviewCopySource() + ')();');
-    return html.slice(0, installed.index!) + updated + html.slice(installed.index! + installed[0].length);
+    const start = html.indexOf(INSTALLED_START, installed.start);
+    const end = html.indexOf(INSTALLED_END, start);
+    if (end < 0 || end >= installed.end) return html;
+    return html.slice(0, start) + '(' + reviewCopySource() + ')();' + html.slice(end + INSTALLED_END.length);
   }
-  const renderer = scripts.find((match) => match[1].includes('// Render initial saved Markdown results'));
-  const insertion = renderer?.index ?? html.toLowerCase().lastIndexOf('</body>');
+  const renderer = scripts.find((script) => script.content.includes('// Render initial saved Markdown results'));
+  const insertion = renderer?.start ?? html.toLowerCase().lastIndexOf('</body>');
   return insertion >= 0 ? html.slice(0, insertion) + reviewCopyScript + html.slice(insertion) : html;
 }
 
