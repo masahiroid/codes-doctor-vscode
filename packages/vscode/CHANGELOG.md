@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.11.0
+
+- **Express handlers in other files**: a route names its handler when the function is imported or required from another project file (`router.get('/orders/:id', orders.getOrder)`, default exports included), returned by a factory (`app.get('/basket/:id', retrieveBasket())`), or passed through a wrapper (`asyncHandler(getOrder)`, also around an inline function). Juice Shop's handlers are now listed with their method and path.
+- **Laravel authorization outside the action**: `authorizeResource(Order::class, 'order')` and `middleware('can:view,order')->only('show')` in the controller's constructor, `middlewareFor('show', 'can:view,order')` on a resource, and a form request whose `authorize()` checks the route's object against the signed-in user count as ownership checks. They must concern a path parameter of every route of the action.
+- **Laravel routes**: `Route::resource` with the controller as a string, `only` and `except` (options or chained), nested resources (`photos.comments`) and `Route::match` are read.
+- **Next.js**: NextAuth's session (`session.user`, `getServerSession()`) is the signed-in user, and an `if` that calls a function of the same file with the requested ID counts as an ownership check when that function looks the ID up together with the signed-in user.
+- **Benchmark**: three ordinary projects pinned to a commit are measured in CI as well: Laravel RealWorld (0 true positives, 8 false positives), NestJS RealWorld (4 and 8) and the Next.js project taxonomy (0 and 0) for object access. All 16 false positives are public data, or actions of the signed-in user on public data. Juice Shop and DVWA are unchanged.
+
 ## 7.10.1
 
 - Dependencies: minimatch 11.0.33 and @isaacs/nonrecursive-glob-match 1.1.15 in the engine, CLI and extension, through @typescript-eslint/typescript-estree and the packaging tool @vscode/vsce (GHSA-p9q2-3w37-w9wr, CPU exhaustion while compiling a pattern; GHSA-x3pc-7mcg-p4r2 and GHSA-69rp-mmxg-f33g, memory exhaustion through the caches). The vsce override now requires ^11.0.25.

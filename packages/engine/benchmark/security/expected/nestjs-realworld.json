@@ -1,0 +1,89 @@
+{
+  "findings": [
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 103,
+      "label": "fp",
+      "note": "changes only the signed-in user's favorites; the article is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 40,
+      "label": "fp",
+      "note": "public data: anyone may read an article"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 45,
+      "label": "fp",
+      "note": "public data: comments of an article"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 62,
+      "label": "tp",
+      "note": "updates any article by its slug; the service does not check the author"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 70,
+      "label": "tp",
+      "note": "deletes any article by its slug; the service does not check the author"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 78,
+      "label": "fp",
+      "note": "any user may comment on a public article"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 87,
+      "label": "tp",
+      "note": "deletes any comment by its ID; the service does not check the author"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/article/article.controller.ts",
+      "line": 95,
+      "label": "fp",
+      "note": "changes only the signed-in user's favorites; the article is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/profile/profile.controller.ts",
+      "line": 20,
+      "label": "fp",
+      "note": "public data: user profile"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/profile/profile.controller.ts",
+      "line": 25,
+      "label": "fp",
+      "note": "changes only whom the signed-in user follows; the profile is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/profile/profile.controller.ts",
+      "line": 30,
+      "label": "fp",
+      "note": "changes only whom the signed-in user follows; the profile is public"
+    },
+    {
+      "category": "Object Access",
+      "file": "src/user/user.controller.ts",
+      "line": 39,
+      "label": "tp",
+      "note": "deletes any user; the route has neither authentication nor an owner check"
+    }
+  ],
+  "misses": []
+}

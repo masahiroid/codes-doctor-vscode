@@ -7,6 +7,14 @@ Codes Doctor モノレポ（`@codes-doctor/engine`、`codes-doctor` CLI、およ
 
 ---
 
+## 7.11.0
+
+- **他のファイルにある Express のハンドラー**: プロジェクト内の別ファイルから import / require した関数（`router.get('/orders/:id', orders.getOrder)`、既定のエクスポートを含む）、関数を返す関数（`app.get('/basket/:id', retrieveBasket())`）、ラッパーに渡した関数（`asyncHandler(getOrder)`、インラインの関数も可）に、ルートを付けます。Juice Shop のハンドラーも、メソッドとパス付きで一覧に出るようになりました。
+- **アクションの外に書いた Laravel の認可**: コントローラーのコンストラクターの `authorizeResource(Order::class, 'order')` と `middleware('can:view,order')->only('show')`、リソースの `middlewareFor('show', 'can:view,order')`、ルートのオブジェクトをログイン中のユーザーと照合するフォームリクエストの `authorize()` を、所有者照合として扱います。アクションのすべてのルートのパスパラメータを対象にしている場合だけです。
+- **Laravel のルート**: コントローラーを文字列で指定した `Route::resource`、`only` と `except`（オプション・メソッドチェーン）、入れ子のリソース（`photos.comments`）、`Route::match` を読み取ります。
+- **Next.js**: NextAuth のセッション（`session.user`、`getServerSession()`）をログイン中のユーザーとして扱います。指定されたIDを同じファイルの関数に渡す `if` は、その関数がIDとログイン中のユーザーの両方で絞り込んで問い合わせるとき、所有者照合として扱います。
+- **評価基盤**: コミットを固定した普通の実プロジェクト3件もCIで測定します。所有者照合（BOLA）の結果は、Laravel RealWorld が本物0・誤検知8、NestJS RealWorld が本物4・誤検知8、Next.js の taxonomy が本物0・誤検知0です。誤検知16件は、すべて公開データの参照か、公開データに対する本人の操作です。Juice Shop と DVWA の結果は変わりません。
+
 ## 7.10.1
 
 - 依存パッケージ: エンジン・CLI・拡張機能の minimatch を 11.0.33、@isaacs/nonrecursive-glob-match を 1.1.15 に更新（@typescript-eslint/typescript-estree とパッケージ作成ツール @vscode/vsce 経由）。GHSA-p9q2-3w37-w9wr（パターンのコンパイル時のCPU枯渇）、GHSA-x3pc-7mcg-p4r2 と GHSA-69rp-mmxg-f33g（キャッシュによるメモリ枯渇）への対応です。vsce の override は ^11.0.25 以上にしました。

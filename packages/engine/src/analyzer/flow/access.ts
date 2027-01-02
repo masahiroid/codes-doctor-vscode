@@ -2,23 +2,29 @@ import type { Node } from '../syntax/treeSitter';
 import { namedChildren, walk, withSyntaxTree } from '../syntax/treeSitter';
 import type { FlowGrammar, FlowSpec } from './spec';
 import { FLOW_SPECS } from './languages';
-import { callArguments, calleeText, functionName } from './syntax';
+import { callArguments, calleeText, functionName, parameterNames } from './syntax';
 import { FlowAnalysis, byLine, functionScopes } from './taint';
-import { authorizationKey, inlineRouteAuthorization, laravelHandler, namedHandlerRoutes, nextHandlerMethod, pathParameters, routesOf } from './routes';
+import { namedHandlerRoutes } from './expressRoutes';
+import { constructorAuthorization, requestAuthorization } from './laravelAuthorization';
+import type { RequestAuthorizations } from './laravelAuthorization';
+import { authorizationKey, inlineRouteAuthorization, laravelHandler, nextHandlerMethod, pathParameters, routesOf } from './routes';
 import type { RouteAuthorizations, RouteTable } from './routes';
 import type { DataFlow, FlowStep, SummaryResolver } from './taint';
 
 /**
  * Broken object level authorization (BOLA / IDOR): a request value reaches an operation that reads
  * or changes a stored object, and the handler shows no sign of checking that the object belongs to
- * the signed-in user. Three kinds of evidence count as an ownership check:
+ * the signed-in user. These kinds of evidence count as an ownership check:
  *
  * 1. the lookup itself is scoped to the signed-in user (`where: { id, userId: req.user.id }`);
  * 2. an `if` compares a value with the signed-in user (not with a literal) and either guards the
  *    lookup or leaves the handler when it fails;
  * 3. an authorization call (`authorize`, `Gate::allows`, `can`, ...);
  * 4. Laravel route middleware that checks a policy against the bound object on every route of the
- *    action (`->can('view', 'order')`, `->middleware('can:view,order')`, also on a group).
+ *    action (`->can('view', 'order')`, `->middleware('can:view,order')`, also on a group), or the
+ *    same check in the controller's constructor or in the action's form request (laravelAuthorization.ts);
+ * 5. an `if` that calls a function of the same file with the requested ID, when that function looks
+ *    the ID up together with the signed-in user, and that guards the lookup or leaves the handler.
  *
  * A lookup filtered by an owner field (`UserId: req.body.UserId`, `where('user_id', $owner)`) whose
  * value is not recognizably the signed-in user is neither: the owner may be filled in by middleware
@@ -43,6 +49,10 @@ export interface AccessOptions {
   nestGlobalPrefix?: string;
   /** `can` middleware on Laravel routes, from the project index. */
   routeAuthorizations?: RouteAuthorizations;
+  /** Form requests that check the signed-in user in `authorize()`, from the project index. */
+  requestAuthorizations?: RequestAuthorizations;
+  /** Express style routes other files register for functions of this file, from the project index. */
+  handlerRoutes?: RouteTable;
 }
 
 interface AccessLanguage {
@@ -67,7 +77,7 @@ const JAVASCRIPT_ACCESS: AccessLanguage = {
     new RegExp(`^${RECEIVERS_THAT_ARE_NOT_STORES}[\\w$.]+\\.(?:update|delete|remove)$`),
     /(?:^|\.)(?:query|execute|raw|prepare)$/,
   ],
-  owner: /\b(?:req|request)\.(?:user|session|auth)\b|\bres\.locals\.(?:user|session)\b|\bctx\.(?:state\.user|session)\b|\b\w*(?:current_?user|auth_?user|logged_?in_?user|session_?user|signed_?in_?user)\w*\b/i,
+  owner: /\b(?:req|request)\.(?:user|session|auth)\b|\bres\.locals\.(?:user|session)\b|\bctx\.(?:state\.user|session)\b|\bsession\??\.user\b|\bgetServerSession\(|\b\w*(?:current_?user|auth_?user|logged_?in_?user|session_?user|signed_?in_?user)\w*\b/i,
   authorization: /(?:^|\.)(?:authorize\w*|can|cannot|ability\.can|enforce|checkOwner\w*|assertOwner\w*|verifyOwner\w*|ensureOwner\w*|isOwner\w*|requireOwner\w*|checkAccess|assertCan|permit\w*)$/i,
 };
 
@@ -269,6 +279,26 @@ function ownershipEvidence(spec: FlowSpec<string>, scope: Node, lines: string[],
   return evidence;
 }
 
+/** Whether a text contains an expression as a whole (`params.id` is not in `params.idx`). */
+const containsExpression = (text: string, expression: string) => new RegExp(`(?<![\\w$.])${escapeRegExp(expression)}(?![\\w$])`).test(text);
+
+/** Whether a function queries an object by its parameter together with the signed-in user, and returns a result. */
+function looksUpWithOwner(spec: FlowSpec<string>, scope: Node, parameters: readonly string[], owner: RegExp): boolean {
+  const names = [...ownerNames(spec, scope, owner)];
+  let found = false;
+  let returns = scope.childForFieldName('body')?.type !== 'statement_block';
+  walk(scope, (node) => {
+    if (node !== scope && spec.functionTypes.has(node.type)) return false;
+    if (node.type === 'return_statement') returns = true;
+    if (!spec.callTypes.has(node.type)) return true;
+    // Only a query filter: `{ where: { id, authorId: session.user.id } }`.
+    const filter = callArguments(node).find((arg) => arg.type === 'object' && /\bwhere\s*:/.test(arg.text))?.text;
+    if (filter && parameters.some((name) => containsExpression(filter, name)) && (owner.test(filter) || names.some((name) => containsExpression(filter, name)))) found = true;
+    return true;
+  });
+  return found && returns;
+}
+
 /** The whole call chain a call belongs to: `Order::where('id', $id)->where('user_id', auth()->id())->first()`. */
 function outermostChain(node: Node, callTypes: ReadonlySet<string>): Node {
   let current = node;
@@ -399,12 +429,43 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
     const handler = laravelHandler(scope);
     if (handler) {
       const steps = routes.map((route) => options.routeAuthorizations?.get(authorizationKey(handler, route)));
-      return steps.every(Boolean) ? { ...steps[0]! } : undefined;
+      if (steps.every(Boolean)) return { ...steps[0]! };
+      const call = constructorAuthorization(scope, routes);
+      return call ? line(call, lines) : requestAuthorization(scope, routes, options.requestAuthorizations);
     }
     const call = routes.length === 1 ? inlineRouteAuthorization(scope, routes[0]) : undefined;
     return call ? line(call, lines) : undefined;
   };
-  const named = grammar === 'php' ? undefined : namedHandlerRoutes(root);
+  /** An `if` that asks a function of this file whether the signed-in user may use the requested ID. */
+  const helperEvidence = (scope: Node, lookups: DataFlow<ObjectAccess>[]): FlowStep | undefined => {
+    if (grammar === 'php') return undefined;
+    const filters = lookups.map(lookupText);
+    let evidence: FlowStep | undefined;
+    walk(scope, (node) => {
+      if (evidence || (node !== scope && spec.functionTypes.has(node.type))) return false;
+      if (node.type !== 'if_statement') return true;
+      const body = node.childForFieldName('consequence');
+      const leaves = body !== null && /\b(?:return|throw)\b/.test(body.text);
+      const inside = body !== null && lookups.every((flow) => {
+        const row = (flow.entry ?? flow.sink).line - 1;
+        return row >= body.startPosition.row && row <= body.endPosition.row;
+      });
+      if (!leaves && !inside) return true;
+      walk(node.childForFieldName('condition') ?? node, (call) => {
+        if (evidence || call.type !== 'call_expression') return !evidence;
+        const callee = call.childForFieldName('function');
+        const helper = callee?.type === 'identifier' ? scopes.find((candidate) => candidate !== root && functionName(candidate) === callee.text) : undefined;
+        if (!helper) return true;
+        const position = callArguments(call).findIndex((arg) => /^(?:identifier|member_expression)$/.test(arg.type) && filters.every((filter) => containsExpression(filter, arg.text)));
+        const parameters = position < 0 ? [] : parameterNames(spec, helper)[position] ?? [];
+        if (parameters.length > 0 && looksUpWithOwner(spec, helper, parameters, owner)) evidence = line(node, lines);
+        return !evidence;
+      });
+      return true;
+    });
+    return evidence;
+  };
+  const named = grammar === 'php' ? undefined : { root, tables: [namedHandlerRoutes(root), options.handlerRoutes] };
   const endpoints: AccessEndpoint[] = [];
   for (const scope of scopes) {
     const routes = scope === root ? [] : routesOf(grammar, scope, options.filePath, options.routes, options.nestGlobalPrefix, named);
@@ -416,7 +477,7 @@ export function accessEndpoints(grammar: FlowGrammar, root: Node, content: strin
     // A routed handler is an endpoint even when it reads no request input.
     if (mine.length === 0 && (scope === root || (!readsRequest(scope) && routes.length === 0))) continue;
     const unscoped = mine.filter((flow) => !scopedToOwner(flow));
-    const evidence = unscoped.length > 0 ? ownershipEvidence(spec, scope, lines, owner, authorization) ?? routeEvidence(scope, routes) : undefined;
+    const evidence = unscoped.length > 0 ? ownershipEvidence(spec, scope, lines, owner, authorization) ?? routeEvidence(scope, routes) ?? helperEvidence(scope, unscoped) : undefined;
     const unfiltered = unscoped.filter((flow) => !filteredByOwnerField(flow));
     const status: EndpointStatus = mine.length === 0
       ? 'no_object_access'
